@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/xml"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -66,6 +67,35 @@ func TestItemListDefaultLimit(t *testing.T) {
 		if !slices.Equal(itemIDs(last.Items), []int{23, 22}) || last.NextCursor != nil {
 			t.Fatalf("remaining page = %#v", last)
 		}
+	}
+}
+
+func TestV2ItemListLimit(t *testing.T) {
+	database := resourceTestDatabase(t)
+	for id := 24; id <= 522; id++ {
+		execFixture(t, database, `INSERT INTO item (id,feed_id,title,text,date,link) VALUES (?,11,'Item','Body','2026-01-01','https://item')`, id)
+	}
+	handler := newHandler(config.Config{}, database)
+	credentials := resourceBearer(t, handler)
+	for _, view := range []string{"full", "summary"} {
+		t.Run(view, func(t *testing.T) {
+			v2 := "/api/v2/items?view=" + view + "&limit="
+			page := decodeResponse[apiItemPage](t, resourceRequest(handler, http.MethodGet, v2+"500", credentials), http.StatusOK)
+			if len(page.Items) != 500 || page.NextCursor == nil || *page.NextCursor != 23 {
+				t.Fatalf("v2 limit 500 returned %d items and cursor %v", len(page.Items), page.NextCursor)
+			}
+			for _, limit := range []string{"501", strconv.Itoa(math.MaxInt)} {
+				response := resourceRequest(handler, http.MethodGet, v2+limit, credentials)
+				if response.Code != http.StatusBadRequest || response.Body.String() != "Invalid limit\n" || response.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+					t.Fatalf("v2 limit %s returned %d %v %q", limit, response.Code, response.Header(), response.Body.String())
+				}
+			}
+			v1 := "/api/v1/get_items?view=" + view + "&limit=501"
+			legacy := decodeResponse[apiItemPage](t, resourceRequest(handler, http.MethodGet, v1, credentials), http.StatusOK)
+			if len(legacy.Items) != 501 || legacy.NextCursor != nil {
+				t.Fatalf("v1 limit 501 returned %d items and cursor %v", len(legacy.Items), legacy.NextCursor)
+			}
+		})
 	}
 }
 
