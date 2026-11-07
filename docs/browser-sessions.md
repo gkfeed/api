@@ -15,8 +15,10 @@ in browser login JSON. Password and passkey login return only `{id, name}`.
 `GET /api/v2/me` returns `401` for a missing, invalid, revoked, or expired
 session. It does not accept Basic or Bearer authentication. Invalid credentials
 return `401`; malformed login JSON returns `400`. Passkey endpoints return `503`
-when WebAuthn is not configured. Reusing a completed passkey challenge returns
-`401`. Responses use `Cache-Control: no-store`.
+when WebAuthn is not configured. Passkey finish returns `400` for malformed or
+oversized bodies (limit 1 MiB), `401` for rejected assertions and challenges
+including replays, and a generic `500` for storage failures. Responses use
+`Cache-Control: no-store`.
 
 ## Cookie and expiry
 
