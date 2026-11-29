@@ -305,6 +305,13 @@ under the lifecycle lock even if the request has since been canceled. This keeps
 concurrent refresh and logout ordered. Existing v1/v2 response formats and
 database grants are unchanged; refresh tokens still require no `UPDATE` grant.
 
+Passkey registration begin and finish and v1 login finish accept up to 1 MiB,
+including trailing whitespace. Malformed or oversized bodies return `400`.
+Registration begin accepts an optional `{"name":"work laptop"}` body.
+Login finish returns `401` for rejected assertions or challenges, including
+replays. Registration finish returns `400` for rejected ceremonies. Storage
+errors return a generic `500`. V1 auth responses use `Cache-Control: no-store`.
+
 The deprecated `/api/v1/add_deleted_items` endpoint no longer reads its body or
 changes data. Authenticated requests receive a JSON `410 Gone` response pointing
 clients to `DELETE /api/v1/items/{id}`; unauthenticated requests still receive
