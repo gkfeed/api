@@ -108,10 +108,18 @@ docker compose up --build -d
 
 Docker Compose requires `GKFEED_DATABASE_URL` for an externally provisioned
 PostgreSQL database. It does not start a database or run migrations.
-The deployment workflow runs tests on pushes to `master`, but deployment
-requires a manual run with `cutover_ready` confirmed. Confirm that the infra
-schema, grants, importer, sequence synchronization, and cutover checks are
-complete before selecting that input.
+
+## Releases
+
+Open development pull requests against `v1`, the default branch. To release,
+open a pull request from `v1` into `prod` and use a merge commit so the release
+branch retains the commits from `v1`. Pushes to `prod` run the API checks.
+
+For the PostgreSQL cutover, complete the infra schema, grants, importer,
+sequence synchronization, and cutover checks. Then run the Deploy workflow on
+`prod` with `cutover_ready` selected. After the first deployment succeeds,
+set the GitHub Actions repository variable `PROD_CUTOVER_READY` to `true`.
+Subsequent pushes to `prod` deploy automatically after the checks pass.
 
 ## API routes
 

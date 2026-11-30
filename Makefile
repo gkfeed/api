@@ -1,4 +1,4 @@
-.PHONY: build check dev format install-lint lint merge-to-master swagger swagger-check test update vet
+.PHONY: build check deploy dev format install-lint lint swagger swagger-check test update vet
 
 APP_DIR := app
 GO_BIN := $(shell go env GOBIN)
@@ -8,8 +8,10 @@ endif
 GOPLS ?= $(GO_BIN)/gopls
 
 update:
-	git fetch && git pull
-	docker compose stop && docker compose rm -f
+	git pull --ff-only
+	$(MAKE) deploy
+
+deploy:
 	docker compose build
 	docker compose up -d
 
@@ -51,9 +53,3 @@ install-lint:
 
 dev: swagger
 	cd $(APP_DIR) && go run ./cmd/api
-
-merge-to-master:
-	git checkout master
-	git merge dev
-	git push origin master
-	git checkout dev
