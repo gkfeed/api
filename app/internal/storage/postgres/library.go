@@ -12,17 +12,35 @@ import (
 	"gkfeed/api/internal/library"
 )
 
-func (r *ItemRepository) SyncPage(ctx context.Context, userID, afterID, maxID, limit int) (library.SyncPage, error) {
+// Read the watermark and page from the same snapshot even if pruning commits
+// between statements. The caller must commit or roll back the transaction.
+func (r *ItemRepository) beginSyncRead(ctx context.Context, userID int) (*sql.Tx, int64, error) {
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return library.SyncPage{}, fmt.Errorf("begin items snapshot: %w", err)
+		return nil, 0, fmt.Errorf("begin items snapshot: %w", err)
+	}
+	var watermark int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT pruned_through_id FROM item_change_watermarks WHERE user_id = $1), 0)`, userID).Scan(&watermark); err != nil {
+		tx.Rollback()
+		return nil, 0, fmt.Errorf("read item change watermark: %w", err)
+	}
+	return tx, watermark, nil
+}
+
+func (r *ItemRepository) SyncPage(ctx context.Context, userID, afterID, maxID int, sequence int64, limit int) (library.SyncPage, error) {
+	tx, watermark, err := r.beginSyncRead(ctx, userID)
+	if err != nil {
+		return library.SyncPage{}, err
 	}
 	defer tx.Rollback()
-	var sequence int64
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(id), 0) FROM item_changes WHERE user_id = $1", userID).Scan(&sequence); err != nil {
-		return library.SyncPage{}, fmt.Errorf("read change sequence: %w", err)
+	if maxID != 0 && sequence < watermark {
+		return library.SyncPage{}, library.ErrCursorExpired
 	}
 	if maxID == 0 {
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(id), 0) FROM item_changes WHERE user_id = $1", userID).Scan(&sequence); err != nil {
+			return library.SyncPage{}, fmt.Errorf("read change sequence: %w", err)
+		}
+		sequence = max(sequence, watermark)
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(item.id), 0) FROM item JOIN feed ON item.feed_id = feed.id WHERE feed.user_id = $1`, userID).Scan(&maxID); err != nil {
 			return library.SyncPage{}, fmt.Errorf("read item ceiling: %w", err)
 		}
@@ -67,7 +85,15 @@ func (r *ItemRepository) SyncPage(ctx context.Context, userID, afterID, maxID, l
 }
 
 func (r *ItemRepository) Changes(ctx context.Context, userID int, afterSequence int64, limit int) (library.ChangesPage, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, item_id, payload FROM item_changes WHERE user_id = $1 AND id > $2 ORDER BY id ASC LIMIT $3`, userID, afterSequence, limit+1)
+	tx, watermark, err := r.beginSyncRead(ctx, userID)
+	if err != nil {
+		return library.ChangesPage{}, err
+	}
+	defer tx.Rollback()
+	if afterSequence < watermark {
+		return library.ChangesPage{}, library.ErrCursorExpired
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, item_id, payload FROM item_changes WHERE user_id = $1 AND id > $2 ORDER BY id ASC LIMIT $3`, userID, afterSequence, limit+1)
 	if err != nil {
 		return library.ChangesPage{}, fmt.Errorf("query item changes: %w", err)
 	}
@@ -105,6 +131,9 @@ func (r *ItemRepository) Changes(ctx context.Context, userID int, afterSequence 
 	}
 	if err := rows.Err(); err != nil {
 		return library.ChangesPage{}, fmt.Errorf("iterate item changes: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return library.ChangesPage{}, fmt.Errorf("commit item changes: %w", err)
 	}
 	page := library.ChangesPage{Changes: changes, Sequence: afterSequence, HasMore: len(changes) > limit}
 	if page.HasMore {

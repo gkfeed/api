@@ -26,7 +26,7 @@ type syncToken struct {
 }
 
 type ItemsSyncService interface {
-	SyncItemsPage(context.Context, int, int, int, int) (library.SyncPage, error)
+	SyncItemsPage(context.Context, int, int, int, int64, int) (library.SyncPage, error)
 	ItemChanges(context.Context, int, int64, int) (library.ChangesPage, error)
 }
 
@@ -94,6 +94,20 @@ func syncLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
 	return limit, true
 }
 
+type expiredCursorResponse struct {
+	Code string `json:"code" example:"cursor_expired"`
+}
+
+func writeSyncError(w http.ResponseWriter, err error) {
+	if !errors.Is(err, library.ErrCursorExpired) {
+		writeInternalServerError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusGone)
+	writeJSON(w, expiredCursorResponse{Code: "cursor_expired"})
+}
+
 type syncItemsResponse struct {
 	Items      []itemDTO `json:"items"`
 	NextCursor string    `json:"next_cursor"`
@@ -114,6 +128,7 @@ type syncItemsResponse struct {
 // @Success 200 {object} syncItemsResponse
 // @Failure 400
 // @Failure 401
+// @Failure 410 {object} expiredCursorResponse "Restart full sync without a cursor"
 // @Failure 500
 // @Router /api/v2/items/sync [get]
 func (h *ItemsSyncHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
@@ -138,9 +153,9 @@ func (h *ItemsSyncHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	page, err := h.service.SyncItemsPage(r.Context(), user.ID, token.AfterID, token.MaxID, limit)
+	page, err := h.service.SyncItemsPage(r.Context(), user.ID, token.AfterID, token.MaxID, token.Sequence, limit)
 	if err != nil {
-		writeInternalServerError(w, err)
+		writeSyncError(w, err)
 		return
 	}
 	if token.MaxID == 0 {
@@ -183,6 +198,7 @@ type itemChangesResponse struct {
 // @Success 200 {object} itemChangesResponse
 // @Failure 400
 // @Failure 401
+// @Failure 410 {object} expiredCursorResponse "Restart full sync without a cursor"
 // @Failure 500
 // @Router /api/v2/items/changes [get]
 func (h *ItemsSyncHandler) HandleChanges(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +222,7 @@ func (h *ItemsSyncHandler) HandleChanges(w http.ResponseWriter, r *http.Request)
 	}
 	page, err := h.service.ItemChanges(r.Context(), user.ID, token.Sequence, limit)
 	if err != nil {
-		writeInternalServerError(w, err)
+		writeSyncError(w, err)
 		return
 	}
 	response := itemChangesResponse{Upserted: []itemDTO{}, DeletedIDs: []int{}, HasMore: page.HasMore}

@@ -19,7 +19,7 @@ func TestSyncPaginationAndChanges(t *testing.T) {
 	}
 	ids := insertItems(t, db, owner.ID, 4)
 	insertItems(t, db, foreign.ID, 1)
-	first, err := items.SyncPage(t.Context(), 1, 0, 0, 2)
+	first, err := items.SyncPage(t.Context(), 1, 0, 0, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestSyncPaginationAndChanges(t *testing.T) {
 	if err := items.Delete(t.Context(), 1, ids[1]); err != nil {
 		t.Fatal(err)
 	}
-	second, err := items.SyncPage(t.Context(), 1, first.LastID, first.MaxID, 2)
+	second, err := items.SyncPage(t.Context(), 1, first.LastID, first.MaxID, first.Sequence, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

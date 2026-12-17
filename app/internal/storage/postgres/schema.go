@@ -10,6 +10,7 @@ import (
 const ApplicationRolesMigration = "20260905082946"
 const ItemSyncMigration = "20260927071753"
 const BrowserSessionsMigration = "20261012101552"
+const ItemWatermarksMigration = "20261217135116"
 
 func CheckSchema(ctx context.Context, database *sql.DB) error {
 	var ready bool
@@ -21,12 +22,18 @@ func CheckSchema(ctx context.Context, database *sql.DB) error {
   SELECT 1 FROM public.schema_migrations WHERE version = $3
  ) AND EXISTS (
   SELECT 1 FROM public.schema_migrations WHERE version = $4
- )`, "20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration).Scan(&ready)
+ ) AND EXISTS (
+  SELECT 1 FROM public.schema_migrations WHERE version = $5
+ )`, "20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration).Scan(&ready)
 	if err != nil {
-		return fmt.Errorf("check infra migration %s: %w", BrowserSessionsMigration, err)
+		return fmt.Errorf("check infra migration %s: %w", ItemWatermarksMigration, err)
 	}
 	if !ready {
-		return fmt.Errorf("required infra migrations through %s are not applied", BrowserSessionsMigration)
+		return fmt.Errorf("required infra migrations through %s are not applied", ItemWatermarksMigration)
 	}
-	return nil
+	rows, err := database.QueryContext(ctx, "SELECT user_id, pruned_through_id FROM public.item_change_watermarks LIMIT 0")
+	if err != nil {
+		return fmt.Errorf("check item change watermarks: %w", err)
+	}
+	return rows.Close()
 }

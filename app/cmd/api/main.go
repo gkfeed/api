@@ -264,7 +264,7 @@ func (unavailableItems) Delete(context.Context, int, int) error {
 func (unavailableFeeds) Get(context.Context, int, int) (library.Feed, error) {
 	return library.Feed{}, errors.New("library storage is unavailable")
 }
-func (unavailableItems) SyncPage(context.Context, int, int, int, int) (library.SyncPage, error) {
+func (unavailableItems) SyncPage(context.Context, int, int, int, int64, int) (library.SyncPage, error) {
 	return library.SyncPage{}, errors.New("library storage is unavailable")
 }
 func (unavailableItems) Changes(context.Context, int, int64, int) (library.ChangesPage, error) {

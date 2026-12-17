@@ -99,9 +99,11 @@ Startup requires these migration IDs in `public.schema_migrations`:
 - `20260905082946_add_application_roles`
 - `20260927071753_add_item_changes`
 - `20261012101552_add_browser_sessions`
+- `20261217135116_add_item_change_watermarks`
 
 Later compatible migrations are allowed, but they do not replace these IDs. It
-also checks read access to all five browser-session columns. The application
+also checks read access to all five browser-session columns and both
+`public.item_change_watermarks` columns. The application
 role needs `UPDATE` for activity renewal. The API never executes DDL. User
 deletion remains outside this API's scope.
 

@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -37,8 +38,8 @@ func postgresFixture(t *testing.T) (*sql.DB, *sql.DB) {
 	if err := CheckSchema(t.Context(), admin); err != nil {
 		t.Fatal(err)
 	}
-	// item_changes has no foreign key to users, so CASCADE cannot clear it.
-	if _, err := admin.Exec("TRUNCATE public.users, public.item_changes RESTART IDENTITY CASCADE"); err != nil {
+	// Reset independent change history and retention state together.
+	if _, err := admin.Exec("TRUNCATE public.users, public.item_changes, public.item_change_watermarks RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := admin.Exec("INSERT INTO public.users (id, name) VALUES (1, 'owner'), (2, 'other')"); err != nil {
@@ -227,5 +228,61 @@ func TestPostgresBrowserSessionContract(t *testing.T) {
 	}
 	if _, _, err := browserSessions.TouchBrowserSession(t.Context(), hash, now, auth.BrowserSessionIdleTTL); !errors.Is(err, db.ErrInvalidBrowserSession) {
 		t.Fatalf("logout-all browser session = %v", err)
+	}
+}
+
+func TestPostgresChangesDuringPruning(t *testing.T) {
+	admin, app := postgresFixture(t)
+	feed, err := NewFeedRepository(app).Add(t.Context(), 1, library.CreateFeedInput{Title: "owner", Type: "rss", URL: "https://owner.example/feed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id int
+	if err := admin.QueryRow("INSERT INTO public.item (feed_id,title,text,date,link) VALUES ($1,'change','','2026-01-01','') RETURNING id", feed.ID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	prune, err := admin.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prune.Rollback()
+	// Hold the delta query after it has read the watermark, then commit both
+	// sides of pruning before allowing it to read the journal.
+	if _, err := prune.ExecContext(ctx, "LOCK TABLE public.item_changes IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prune.ExecContext(ctx, `WITH removed AS (DELETE FROM public.item_changes WHERE user_id=1 RETURNING id)
+ INSERT INTO public.item_change_watermarks VALUES (1,(SELECT max(id) FROM removed))`); err != nil {
+		t.Fatal(err)
+	}
+	items := NewItemRepository(app)
+	result := make(chan error, 1)
+	go func() {
+		page, err := items.Changes(ctx, 1, 0, 10)
+		if err == nil && (len(page.Changes) != 1 || page.Changes[0].ItemID != id) {
+			err = fmt.Errorf("lost in-flight change: %#v", page)
+		}
+		result <- err
+	}()
+	for {
+		var blocked bool
+		if err := prune.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM pg_locks WHERE relation='public.item_changes'::regclass AND NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := prune.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := items.Changes(ctx, 1, 0, 10); !errors.Is(err, library.ErrCursorExpired) {
+		t.Fatalf("after pruning: %v", err)
 	}
 }
