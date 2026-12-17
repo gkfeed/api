@@ -163,3 +163,69 @@ func TestSyncRejectsUnusableCursors(t *testing.T) {
 		})
 	}
 }
+
+func TestItemSyncRetention(t *testing.T) {
+	database := resourceTestDatabase(t)
+	handler := newHandler(config.Config{SyncCursorSecret: "integration cursor key"}, database)
+	credentials := resourceBearer(t, handler)
+	getPage := func(cursor string) apiSyncPage {
+		t.Helper()
+		path := "/api/v2/items/sync?limit=1"
+		if cursor != "" {
+			path += "&cursor=" + cursor
+		}
+		return decodeResponse[apiSyncPage](t, resourceRequest(handler, "GET", path, credentials), 200)
+	}
+	prune := func() {
+		t.Helper()
+		execFixture(t, database, `BEGIN;
+ INSERT OR REPLACE INTO item_change_watermarks SELECT 1, MAX(id) FROM item_changes WHERE user_id=1;
+ DELETE FROM item_changes WHERE user_id=1;
+ COMMIT;`)
+	}
+	execFixture(t, database, "INSERT INTO item_change_watermarks VALUES (2, 9000000000)")
+	first := getPage("")
+	if first.NextCursor == "" {
+		t.Fatal("expected a continuation cursor")
+	}
+	prune()
+	// Equality is valid for both kinds, including a fully pruned journal.
+	getPage(first.NextCursor)
+	readChanges(t, handler, credentials, first.SyncCursor)
+	fresh := getPage("")
+	getPage(fresh.NextCursor)
+	execFixture(t, database, "UPDATE item SET title='After pruning' WHERE id=22")
+	delta := readChanges(t, handler, credentials, fresh.SyncCursor)
+	if len(delta.Upserted) != 1 || delta.Upserted[0].Title != "After pruning" {
+		t.Fatalf("delta = %#v", delta)
+	}
+	current := getPage("")
+	prune()
+	for _, path := range []string{"/api/v2/items/sync?cursor=" + fresh.NextCursor, "/api/v2/items/changes?cursor=" + fresh.SyncCursor} {
+		response := resourceRequest(handler, "GET", path, credentials)
+		body := decodeResponse[map[string]string](t, response, http.StatusGone)
+		if response.Header().Get("Content-Type") != "application/json" || len(body) != 1 || body["code"] != "cursor_expired" {
+			t.Fatalf("%s: %v %v", path, response.Header(), body)
+		}
+	}
+	getPage(current.NextCursor)
+	readChanges(t, handler, credentials, current.SyncCursor)
+	readChanges(t, handler, credentials, delta.NextCursor)
+	restarted := getPage("")
+	getPage(restarted.NextCursor)
+	readChanges(t, handler, credentials, restarted.SyncCursor)
+
+	execFixture(t, database, "UPDATE item SET title='Two changes' WHERE id IN (22,23)")
+	partial := decodeResponse[apiChangesPage](t, resourceRequest(handler, "GET", "/api/v2/items/changes?limit=1&cursor="+restarted.SyncCursor, credentials), 200)
+	if !partial.HasMore {
+		t.Fatal("expected another delta page")
+	}
+	prune()
+	path := "/api/v2/items/changes?cursor=" + partial.NextCursor
+	if got := resourceRequest(handler, "GET", path, credentials).Code; got != 410 {
+		t.Fatalf("expired delta continuation = %d", got)
+	}
+	if got := resourceRequest(handler, "GET", path+"x", credentials).Code; got != 400 {
+		t.Fatalf("tampered delta continuation = %d", got)
+	}
+}

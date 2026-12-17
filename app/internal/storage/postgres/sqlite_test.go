@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -139,4 +140,51 @@ func insertItems(t *testing.T, database *sql.DB, feedID, count int) []int {
 		ids = append(ids, int(id))
 	}
 	return ids
+}
+
+// A second connection commits pruning while the reader evaluates the old
+// watermark. An independent query for the delta would silently lose item 42.
+func TestSyncReadDuringPruning(t *testing.T) {
+	db := newTestDB(t)
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL;
+ INSERT INTO item_changes (id,user_id,item_id) VALUES (5000000000,1,42);
+ ALTER TABLE item_change_watermarks RENAME TO boundaries;
+ INSERT INTO boundaries VALUES(1,0);
+ CREATE VIEW item_change_watermarks AS SELECT user_id, prune(pruned_through_id) AS pruned_through_id FROM boundaries;`); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	reader, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = reader.Raw(func(conn any) error {
+		return conn.(*sqlite3.SQLiteConn).RegisterFunc("prune", func(old int64) (int64, error) {
+			if old != 0 {
+				return old, nil
+			}
+			_, err := writer.ExecContext(t.Context(), `BEGIN; UPDATE boundaries SET pruned_through_id=5000000000; DELETE FROM item_changes; COMMIT;`)
+			return old, err
+		}, false)
+	})
+	reader.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := NewItemRepository(db)
+	page, err := items.Changes(t.Context(), 1, 0, 10)
+	if err != nil || len(page.Changes) != 1 || page.Changes[0].ItemID != 42 {
+		t.Fatalf("in-flight delta = %#v, %v", page, err)
+	}
+	if _, err := items.Changes(t.Context(), 1, 0, 10); !errors.Is(err, library.ErrCursorExpired) {
+		t.Fatalf("after pruning: %v", err)
+	}
+	fresh, err := items.SyncPage(t.Context(), 1, 0, 0, 0, 10)
+	if err != nil || fresh.Sequence != 5000000000 {
+		t.Fatalf("empty snapshot = %#v, %v", fresh, err)
+	}
 }

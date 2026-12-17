@@ -17,7 +17,8 @@ Do not deploy this branch as an intermediate SQLite release. Before merge or
 deployment, confirm the infra schema and grants, importer completion, sequence
 synchronization, and cutover checks.
 
-Infra owns all DDL. Startup validates the required infra migrations and the
+Infra owns all DDL. Startup validates the required infra migrations, read access to
+`item_change_watermarks`, and the
 `browser_sessions` columns described in the
 [browser session contract](docs/browser-sessions.md). Missing migrations or an
 unreadable registry prevent startup. Later compatible migrations are allowed,
@@ -368,9 +369,25 @@ cross-user cursors with `400`.
 
 The v2 routes require the item change table and triggers from
 [`gkfeed/infra` migration `20260927071753`](https://github.com/gkfeed/infra/blob/master/db/migrations/20260927071753_add_item_changes.sql).
-Apply that migration before deploying this API version. The triggers record
-database writes, including deletes caused by feed deletion. Do not prune the
-change table without a cursor expiry and recovery policy.
+The triggers record writes, including deletes caused by feed deletion.
+
+When history expires, both `GET /api/v2/items/changes` and a continuation of
+`GET /api/v2/items/sync` return HTTP 410 with `{"code":"cursor_expired"}`.
+Discard the old cursors and any partial snapshot. Restart `GET /api/v2/items/sync`
+without a cursor, replace the local item list, then resume changes from the new
+snapshot's `sync_cursor`.
+
+Infra maintains `public.item_change_watermarks` with `user_id` (integer primary
+key) and `pruned_through_id` (non-null bigint). Pruning must advance each user's
+watermark to the highest ID removed so far in the same transaction as deletion.
+A missing row means zero. Only sequences strictly below the watermark expire.
+A new snapshot starts at the greater of the user's watermark and latest retained
+change ID, even with no remaining history. Each page checks the watermark and
+reads data in one repeatable-read transaction.
+
+1. Apply infra migration `20261217135116` for the table and API read grant. Keep all history.
+2. Roll out clients that handle HTTP 410 and the updated API.
+3. After the compatibility period, an operator separately enables pruning.
 
 Repeated feed creation uses `(user_id, url, type)` as its identity and returns the
 existing feed with `created: false`. The original title remains unchanged.
@@ -390,7 +407,7 @@ GKFEED_TEST_DATABASE_URL='<disposable operator connection URL>' make check
 ```
 
 Every `postgresFixture` call truncates `users`, its dependent application data,
-and the independent `item_changes` history with `RESTART IDENTITY`. It then
+`item_changes`, and `item_change_watermarks` with `RESTART IDENTITY`. It then
 seeds users 1 and 2. Never point this opt-in suite at a shared or production
 database. Fixture calls must run serially; do not use `t.Parallel` or share the
 database between test processes. The operator connection resets and seeds

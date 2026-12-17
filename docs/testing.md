@@ -46,6 +46,10 @@ require rewriting a behavior test.
 
 ## PostgreSQL
 
+`TestSyncReadDuringPruning` uses SQLite WAL to commit a prune on a second
+connection during a watermark read. The pending delta must still include the
+deleted change, and the next request with the old cursor must fail.
+
 SQLite scenarios do not verify PostgreSQL isolation, grants, or infra-owned DDL.
 The repository contract suite runs against both local SQLite fixtures and an
 opt-in disposable PostgreSQL database. See the

@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+var ErrCursorExpired = errors.New("item sync cursor expired")
 var ErrNotFound = errors.New("library resource not found")
 
 type FeedType string
@@ -107,7 +108,7 @@ type ItemRepository interface {
 	ListPage(ctx context.Context, userID int, cursor *int, limit int) ([]Item, error)
 	ListSummaryPage(ctx context.Context, userID int, cursor *int, limit int) ([]ItemSummary, error)
 	Delete(ctx context.Context, userID, itemID int) error
-	SyncPage(ctx context.Context, userID, afterID, maxID, limit int) (SyncPage, error)
+	SyncPage(ctx context.Context, userID, afterID, maxID int, sequence int64, limit int) (SyncPage, error)
 	Changes(ctx context.Context, userID int, afterSequence int64, limit int) (ChangesPage, error)
 }
 
@@ -180,8 +181,8 @@ func (s *Service) ListItemSummariesPage(ctx context.Context, userID int, cursor 
 	return SummaryPage{Items: items[:limit], NextCursor: &nextCursor}, nil
 }
 
-func (s *Service) SyncItemsPage(ctx context.Context, userID, afterID, maxID, limit int) (SyncPage, error) {
-	return s.items.SyncPage(ctx, userID, afterID, maxID, limit)
+func (s *Service) SyncItemsPage(ctx context.Context, userID, afterID, maxID int, sequence int64, limit int) (SyncPage, error) {
+	return s.items.SyncPage(ctx, userID, afterID, maxID, sequence, limit)
 }
 
 func (s *Service) ItemChanges(ctx context.Context, userID int, afterSequence int64, limit int) (ChangesPage, error) {
