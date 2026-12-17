@@ -1,43 +1,52 @@
 package handlers
 
 import (
-	"encoding/json"
-	"gkfeed/api/internal/db"
-	"gkfeed/api/internal/models"
 	"net/http"
+	"strings"
+
+	"gkfeed/api/internal/library"
 )
 
-func HandleAddFeed(w http.ResponseWriter, r *http.Request) {
-	userName, _, ok := r.BasicAuth()
-
+// @Summary      Add feed
+// @Description  Adds a new RSS/YouTube/TikTok feed for the authenticated user.
+// @Tags         feeds
+// @Accept       json
+// @Produce      json,plain
+// @Param        feed  body      createFeedDTO  true  "Feed to add (title, type, url)"
+// @Security     BasicAuth
+// @Security     BearerAuth
+// @Security     BrowserSession
+// @Success      200   {object}  feedMutationResponse
+// @Failure      400
+// @Failure      401
+// @Failure      403 {string} string "Browser-session Origin policy rejected the request; response is text/plain"
+// @Failure      500
+// @Router       /api/v1/add [post]
+func (h *LibraryHandler) HandleAddFeed(w http.ResponseWriter, r *http.Request) {
+	user, ok := authenticatedUser(w, r)
 	if !ok {
-		if _, err := w.Write([]byte("No authentication provided")); err != nil {
-			http.Error(w, "Failed to write response", http.StatusInternalServerError)
-			return
-		}
 		return
 	}
 
-	var feedInput models.Feed
-	err := json.NewDecoder(r.Body).Decode(&feedInput)
+	var feedInput createFeedDTO
+	if !decodeJSON(w, r, &feedInput) {
+		return
+	}
+	feedInput.Title = strings.TrimSpace(feedInput.Title)
+	feedInput.Type = strings.TrimSpace(feedInput.Type)
+	feedInput.URL = strings.TrimSpace(feedInput.URL)
+	if feedInput.Title == "" || feedInput.Type == "" || feedInput.URL == "" {
+		http.Error(w, "title, type and url are required", http.StatusBadRequest)
+		return
+	}
+
+	feed, err := h.feeds.Add(r.Context(), user.ID, library.CreateFeedInput{
+		Title: feedInput.Title, Type: library.FeedType(feedInput.Type), URL: feedInput.URL,
+	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeInternalServerError(w, err)
 		return
 	}
 
-	user := db.GetUserFromDB(userName)
-	feed := db.AddFeed(feedInput, user.ID)
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(
-		struct {
-			Created bool        `json:"created"`
-			Item    models.Feed `json:"item"`
-		}{
-			true, feed,
-		},
-	); err != nil {
-		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
-		return
-	}
+	writeJSON(w, feedMutationResponse{Created: feed.Created, Item: toFeedDTO(feed.Feed)})
 }

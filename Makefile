@@ -1,26 +1,55 @@
+.PHONY: build check deploy dev format install-lint lint swagger swagger-check test update vet
+
+APP_DIR := app
+GO_BIN := $(shell go env GOBIN)
+ifeq ($(GO_BIN),)
+GO_BIN := $(shell go env GOPATH)/bin
+endif
+GOPLS ?= $(GO_BIN)/gopls
+
 update:
-	git fetch && git pull
-	docker compose stop && docker compose rm -f
+	git pull --ff-only
+	$(MAKE) deploy
+
+deploy:
 	docker compose build
 	docker compose up -d
 
-test:
-	cd app && go test ./...
+swagger:
+	cd $(APP_DIR) && ./generate-swagger.sh
 
-lint:
-	cd app && $(shell go env GOPATH)/bin/golangci-lint run ./...
+swagger-check: swagger
+	cd $(APP_DIR) && go run github.com/go-swagger/go-swagger/cmd/swagger@v0.36.0 validate cmd/api/docs/swagger.json
 
-format:
-	cd app && go fmt ./...
+build: swagger
+	mkdir -p .cache/bin
+	cd $(APP_DIR) && go build -trimpath -buildvcs=false -o ../.cache/bin/gkfeed-api ./cmd/api
+
+test: swagger
+	cd $(APP_DIR) && go test ./...
+
+vet: swagger
+	cd $(APP_DIR) && go vet ./...
+
+check: test vet swagger-check
+
+lint: vet
+	@test -x "$(GOPLS)" || { \
+		echo "gopls is not installed; run 'make install-lint'" >&2; \
+		exit 1; \
+	}
+	@cd $(APP_DIR) && { \
+		diagnostics="$$( "$(GOPLS)" check $$(find . -type f -name '*.go' -print) 2>&1 )"; \
+		status=$$?; \
+		if test -n "$$diagnostics"; then printf '%s\n' "$$diagnostics"; fi; \
+		test $$status -eq 0 && test -z "$$diagnostics"; \
+	}
+
+format: swagger
+	cd $(APP_DIR) && go fmt ./...
 
 install-lint:
-	go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+	go install golang.org/x/tools/gopls@latest
 
-dev:
-	cd app && go run ./cmd/api/main.go
-
-merge-to-master:
-	git checkout master
-	git merge dev
-	git push origin master
-	git checkout dev
+dev: swagger
+	cd $(APP_DIR) && go run ./cmd/api

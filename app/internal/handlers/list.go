@@ -1,28 +1,30 @@
 package handlers
 
 import (
-	"encoding/json"
-	"gkfeed/api/internal/db"
 	"net/http"
 )
 
-func HandleListOfFeeds(w http.ResponseWriter, r *http.Request) {
-	userName, _, ok := r.BasicAuth()
-
+// @Summary      List feeds
+// @Description  Returns all feeds for the authenticated user.
+// @Tags         feeds
+// @Produce      json
+// @Security     BasicAuth
+// @Security     BearerAuth
+// @Security     BrowserSession
+// @Success      200  {array}   object
+// @Failure      401
+// @Failure      500
+// @Router       /api/v1/list [get]
+func (h *LibraryHandler) HandleListOfFeeds(w http.ResponseWriter, r *http.Request) {
+	user, ok := authenticatedUser(w, r)
 	if !ok {
-		if _, err := w.Write([]byte("No authentication provided")); err != nil {
-			http.Error(w, "Failed to write response", http.StatusInternalServerError)
-			return
-		}
 		return
 	}
 
-	user := db.GetUserFromDB(userName)
-	feeds := db.GetUserFeeds(user.ID)
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(feeds); err != nil {
-		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
+	feeds, err := h.service.ListFeeds(r.Context(), user.ID)
+	if err != nil {
+		writeInternalServerError(w, err)
 		return
 	}
+	writeJSON(w, feedDTOs(feeds))
 }

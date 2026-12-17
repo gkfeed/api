@@ -2,49 +2,36 @@ package handlers
 
 import (
 	"encoding/xml"
-	"gkfeed/api/internal/db"
-	"gkfeed/api/internal/models"
-	"gkfeed/api/internal/services/rss"
 	"net/http"
 	"time"
+
+	"gkfeed/api/internal/services/rss"
 )
 
-// NOTE: deprecated
-func HandleGetRSSFeed(w http.ResponseWriter, r *http.Request) {
-	username := r.URL.Query().Get("username")
-	password := r.URL.Query().Get("password")
-
-	user := db.GetUserFromDB(username)
-	if user.HashedPassword != password {
-		if _, err := w.Write([]byte("No authentication provided")); err != nil {
-			http.Error(w, "Failed to write response", http.StatusInternalServerError)
-			return
-		}
-		return
-	}
-
-	responseWithRSSFeed(w, user)
-}
-
-func HandleRSSFeed(w http.ResponseWriter, r *http.Request) {
-	userName, _, ok := r.BasicAuth()
-
+// @Summary      Get RSS feed
+// @Description  Returns all user items as an RSS 2.0 XML feed.
+// @Tags         feeds
+// @Produce      application/rss+xml
+// @Security     BasicAuth
+// @Security     BearerAuth
+// @Security     BrowserSession
+// @Success      200
+// @Failure      401
+// @Failure      500
+// @Router       /api/v1/feed [get]
+func (h *LibraryHandler) HandleRSSFeed(w http.ResponseWriter, r *http.Request) {
+	user, ok := authenticatedUser(w, r)
 	if !ok {
-		if _, err := w.Write([]byte("No authentication provided")); err != nil {
-			http.Error(w, "Failed to write response", http.StatusInternalServerError)
-			return
-		}
 		return
 	}
 
-	user := db.GetUserFromDB(userName)
-	responseWithRSSFeed(w, user)
-}
+	items, err := h.service.ListItems(r.Context(), user.ID)
+	if err != nil {
+		writeInternalServerError(w, err)
+		return
+	}
 
-func responseWithRSSFeed(w http.ResponseWriter, user models.User) {
-	items := db.GetUserItems(user.ID)
-
-	var rssItems []rss.Item
+	rssItems := make([]rss.Item, 0, len(items))
 	for _, item := range items {
 		rssItems = append(rssItems, rss.Item{
 			ID:          item.ID,
@@ -61,5 +48,4 @@ func responseWithRSSFeed(w http.ResponseWriter, user models.User) {
 		http.Error(w, "Failed to encode RSS feed", http.StatusInternalServerError)
 		return
 	}
-
 }
