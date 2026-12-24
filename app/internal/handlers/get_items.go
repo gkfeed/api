@@ -3,33 +3,60 @@ package handlers
 import (
 	"net/http"
 	"strconv"
-
-	"gkfeed/api/internal/db"
-	"gkfeed/api/internal/models"
 )
 
 const defaultItemsLimit = 100
+const maxItemsLimit = 500
 
 type getItemsResponse struct {
-	Items      []models.Item `json:"items"`
-	NextCursor *int          `json:"next_cursor,omitempty"`
+	Items      []itemDTO `json:"items"`
+	NextCursor *int      `json:"next_cursor,omitempty"`
+}
+
+type getItemSummariesResponse struct {
+	Items      []itemSummaryDTO `json:"items"`
+	NextCursor *int             `json:"next_cursor,omitempty"`
 }
 
 // @Summary      Get items
-// @Description  Returns paginated items for the authenticated user. Supports cursor-based pagination.
+// @Description  Returns paginated items for the authenticated user. Supports cursor-based pagination. The default full view includes text; view=summary omits text and does not load it from storage. Fetch a full item separately with GET /api/v2/items/{id} or GET /api/v1/item?id={id}.
 // @Tags         items
 // @Produce      json
 // @Param        limit   query     int  false  "Items per page (default 100)"
 // @Param        cursor  query     int  false  "Pagination cursor (item ID)"
-// @Param        feed_id query     int  false  "Only return items from this owned feed"
+// @Param        view    query     string false "Item representation (summary omits text)" Enums(full, summary) default(full)
 // @Security     BasicAuth
 // @Security     BearerAuth
-// @Success      200     {object}  getItemsResponse
+// @Security     BrowserSession
+// @Success      200     {object}  getItemsResponse "Full items by default; summary items omit text"
 // @Failure      400
 // @Failure      401
 // @Failure      500
 // @Router       /api/v1/get_items [get]
-func HandleGetItems(w http.ResponseWriter, r *http.Request) {
+func (h *LibraryHandler) HandleGetItems(w http.ResponseWriter, r *http.Request) {
+	h.handleGetItems(w, r, false)
+}
+
+// @Summary      Get items
+// @Description  Returns paginated items for the authenticated user. Supports cursor-based pagination. The default full view includes text; view=summary omits text and does not load it from storage. Fetch a full item separately with GET /api/v2/items/{id} or GET /api/v1/item?id={id}.
+// @Tags         items
+// @Produce      json
+// @Param        limit   query     int  false  "Items per page" default(100) minimum(1) maximum(500)
+// @Param        cursor  query     int  false  "Pagination cursor (item ID)"
+// @Param        view    query     string false "Item representation (summary omits text)" Enums(full, summary) default(full)
+// @Security     BasicAuth
+// @Security     BearerAuth
+// @Security     BrowserSession
+// @Success      200     {object}  getItemsResponse "Full items by default; summary items omit text"
+// @Failure      400
+// @Failure      401
+// @Failure      500
+// @Router       /api/v2/items [get]
+func (h *LibraryHandler) HandleGetResourceItems(w http.ResponseWriter, r *http.Request) {
+	h.handleGetItems(w, r, true)
+}
+
+func (h *LibraryHandler) handleGetItems(w http.ResponseWriter, r *http.Request, bounded bool) {
 	user, ok := authenticatedUser(w, r)
 	if !ok {
 		return
@@ -40,28 +67,36 @@ func HandleGetItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	feedID, ok := optionalPositiveQueryInt(w, r, "feed_id")
-	if !ok {
+	if bounded && limit > maxItemsLimit {
+		http.Error(w, "Invalid limit", http.StatusBadRequest)
 		return
 	}
-	items, err := db.GetUserItemsPageForFeed(user.ID, feedID, cursor, limit+1)
+
+	view := "full"
+	if values, present := r.URL.Query()["view"]; present {
+		if len(values) != 1 || (values[0] != "full" && values[0] != "summary") {
+			http.Error(w, "Invalid view", http.StatusBadRequest)
+			return
+		}
+		view = values[0]
+	}
+	if view == "summary" {
+		page, err := h.service.ListItemSummariesPage(r.Context(), user.ID, cursor, limit)
+		if err != nil {
+			writeInternalServerError(w, err)
+			return
+		}
+		writeJSON(w, getItemSummariesResponse{Items: itemSummaryDTOs(page.Items), NextCursor: page.NextCursor})
+		return
+	}
+
+	page, err := h.service.ListItemsPage(r.Context(), user.ID, cursor, limit)
 	if err != nil {
 		writeInternalServerError(w, err)
 		return
 	}
 
-	writeJSON(w, itemsPage(items, limit))
-}
-
-func optionalPositiveQueryInt(w http.ResponseWriter, r *http.Request, name string) (*int, bool) {
-	if r.URL.Query().Get(name) == "" {
-		return nil, true
-	}
-	value, ok := positiveQueryInt(w, r, name, 0, false)
-	if !ok {
-		return nil, false
-	}
-	return &value, true
+	writeJSON(w, getItemsResponse{Items: itemDTOs(page.Items), NextCursor: page.NextCursor})
 }
 
 func itemsPageParameters(w http.ResponseWriter, r *http.Request) (int, *int, bool) {
@@ -94,13 +129,4 @@ func positiveQueryInt(w http.ResponseWriter, r *http.Request, name string, fallb
 	}
 
 	return parsed, true
-}
-
-func itemsPage(items []models.Item, limit int) getItemsResponse {
-	if len(items) <= limit {
-		return getItemsResponse{Items: items}
-	}
-
-	nextCursor := items[limit-1].ID
-	return getItemsResponse{Items: items[:limit], NextCursor: &nextCursor}
 }

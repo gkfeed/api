@@ -1,8 +1,7 @@
 package handlers
 
 import (
-	"bytes"
-	"database/sql"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,11 +9,33 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gorilla/mux"
 	"gkfeed/api/internal/auth"
+	"gkfeed/api/internal/library"
 	"gkfeed/api/internal/models"
 )
 
 const maxRequestBodySize = 1 << 20
+
+type FeedResolver interface {
+	Resolve(context.Context, string) (library.CreateFeedInput, error)
+}
+
+type FeedPreparer interface {
+	Prepare(context.Context, library.CreateFeedsInput) ([]library.CreateFeedInput, error)
+}
+
+type LibraryHandler struct {
+	service  *library.Service
+	feeds    library.FeedRepository
+	items    library.ItemRepository
+	resolver FeedResolver
+	creator  FeedPreparer
+}
+
+func NewLibraryHandler(feeds library.FeedRepository, items library.ItemRepository, resolver FeedResolver, creator FeedPreparer) *LibraryHandler {
+	return &LibraryHandler{service: library.NewService(feeds, items), feeds: feeds, items: items, resolver: resolver, creator: creator}
+}
 
 func authenticatedUser(w http.ResponseWriter, r *http.Request) (models.User, bool) {
 	user, ok := auth.UserFromContext(r.Context())
@@ -27,19 +48,9 @@ func authenticatedUser(w http.ResponseWriter, r *http.Request) (models.User, boo
 }
 
 func writeJSON(w http.ResponseWriter, value any) {
-	writeJSONStatus(w, http.StatusOK, value)
-}
-
-func writeJSONStatus(w http.ResponseWriter, status int, value any) {
-	var response bytes.Buffer
-	if err := json.NewEncoder(&response).Encode(value); err != nil {
-		writeInternalServerError(w, err)
-		return
-	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if _, err := w.Write(response.Bytes()); err != nil {
-		log.Printf("write response: %v", err)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 	}
 }
 
@@ -48,12 +59,21 @@ func writeInternalServerError(w http.ResponseWriter, err error) {
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 }
 
-func writeLookupError(w http.ResponseWriter, err error) {
-	if errors.Is(err, sql.ErrNoRows) {
+func writeLibraryError(w http.ResponseWriter, err error) {
+	if errors.Is(err, library.ErrNotFound) {
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
 	}
 	writeInternalServerError(w, err)
+}
+
+func pathID(w http.ResponseWriter, r *http.Request) (int, bool) {
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid id", http.StatusBadRequest)
+		return 0, false
+	}
+	return id, true
 }
 
 func queryID(w http.ResponseWriter, r *http.Request) (int, bool) {

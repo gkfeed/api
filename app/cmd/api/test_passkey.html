@@ -37,7 +37,7 @@ input { padding: 6px; width: 200px; margin: 4px; }
 </div>
 
 <div id="step-result" class="hidden">
-  <h3>Result: JWT Tokens</h3>
+  <h3>Result: Access Tokens</h3>
   <pre id="tokens"></pre>
 </div>
 
@@ -65,7 +65,7 @@ async function basicLogin() {
   const u = document.getElementById('username').value;
   const p = document.getElementById('password').value;
   basicCreds = btoa(u + ':' + p);
-  const r = await fetch(BASE + '/api/v1/list', {
+  const r = await fetch(BASE + '/api/v2/feeds', {
     headers: { 'Authorization': 'Basic ' + basicCreds }
   });
   const el = document.getElementById('login-result');

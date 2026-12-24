@@ -3,8 +3,12 @@ package handlers
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+
+	"gkfeed/api/internal/auth"
 
 	"github.com/go-webauthn/webauthn/protocol"
 )
@@ -17,12 +21,15 @@ type registerBeginRequest struct {
 // @Description  Starts WebAuthn registration, returns creation options for the browser.
 // @Tags         auth
 // @Accept       json
-// @Produce      json
+// @Produce      json,plain
 // @Param        body  body  registerBeginRequest  false  "Optional name for the passkey"
 // @Security     BasicAuth
 // @Security     BearerAuth
+// @Security     BrowserSession
 // @Success      200
+// @Failure      400
 // @Failure      401
+// @Failure      403 {string} string "Browser-session Origin policy rejected the request; response is text/plain"
 // @Failure      500
 // @Router       /api/v1/auth/register/begin [post]
 func (h *AuthHandler) BeginRegistration(w http.ResponseWriter, r *http.Request) {
@@ -32,9 +39,21 @@ func (h *AuthHandler) BeginRegistration(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req registerBeginRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodySize)
+	decoder := json.NewDecoder(r.Body)
+	switch decoder.Decode(&req) {
+	case io.EOF: // The request body is optional.
+	case nil:
+		if _, err := decoder.Token(); err != io.EOF {
+			http.Error(w, "Request body must contain one JSON object", http.StatusBadRequest)
+			return
+		}
+	default:
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
 
-	creation, err := h.webAuthnService.BeginRegistration(user, req.Name)
+	creation, err := h.webAuthnService.BeginRegistration(r.Context(), user, req.Name)
 	if err != nil {
 		writeInternalServerError(w, fmt.Errorf("begin registration: %w", err))
 		return
@@ -47,13 +66,15 @@ func (h *AuthHandler) BeginRegistration(w http.ResponseWriter, r *http.Request) 
 // @Description  Completes WebAuthn registration with the attestation response from the browser.
 // @Tags         auth
 // @Accept       json
-// @Produce      json
+// @Produce      json,plain
 // @Param        body  body  object  true  "WebAuthn attestation response"
 // @Security     BasicAuth
 // @Security     BearerAuth
+// @Security     BrowserSession
 // @Success      200   {object}  object{id=string,name=string}
 // @Failure      400
 // @Failure      401
+// @Failure      403 {string} string "Browser-session Origin policy rejected the request; response is text/plain"
 // @Failure      500
 // @Router       /api/v1/auth/register/finish [post]
 func (h *AuthHandler) FinishRegistration(w http.ResponseWriter, r *http.Request) {
@@ -62,14 +83,19 @@ func (h *AuthHandler) FinishRegistration(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodySize)
 	parsedResponse, err := protocol.ParseCredentialCreationResponseBody(r.Body)
 	if err != nil {
 		http.Error(w, "Invalid credential creation response", http.StatusBadRequest)
 		return
 	}
 
-	credential, name, err := h.webAuthnService.FinishRegistration(user, parsedResponse)
+	credential, name, err := h.webAuthnService.FinishRegistration(r.Context(), user, parsedResponse)
 	if err != nil {
+		if errors.Is(err, auth.ErrInvalidWebAuthnCeremony) {
+			http.Error(w, "Invalid credential creation response", http.StatusBadRequest)
+			return
+		}
 		writeInternalServerError(w, fmt.Errorf("finish registration: %w", err))
 		return
 	}

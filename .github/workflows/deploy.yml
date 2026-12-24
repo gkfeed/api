@@ -2,18 +2,63 @@ name: Deploy
 on:
   push:
     branches:
-      - master
+      - prod
   workflow_dispatch:
+    inputs:
+      cutover_ready:
+        description: "Infra schema, grants, importer, sequence synchronization, and cutover checks are complete"
+        required: true
+        type: boolean
+        default: false
 jobs:
+  test:
+    if: github.ref == 'refs/heads/prod'
+    name: Test and vet
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - name: Run tests and vet
+        run: make check
+
   deploy:
+    if: >-
+      github.ref == 'refs/heads/prod' &&
+      ((github.event_name == 'push' && vars.PROD_CUTOVER_READY == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.cutover_ready))
+    needs: test
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Deploy with SSH
         uses: fifsky/ssh-action@master
         with:
           command: |
-            cd github/gkfeed/api-go
-            make update
+            set -eu
+            cd "$HOME/github/gkfeed/api-go"
+            release_sha='${{ github.sha }}'
+            git fetch origin refs/heads/prod:refs/remotes/origin/prod
+            if [ "$(git rev-parse origin/prod)" != "$release_sha" ]; then
+              echo "Skipping superseded production commit $release_sha"
+              exit 0
+            fi
+            git diff --quiet
+            git diff --cached --quiet
+            if git show-ref --verify --quiet refs/heads/prod; then
+              git switch prod
+            else
+              git switch --create prod --track origin/prod
+            fi
+            git merge --ff-only "$release_sha"
+            test "$(git rev-parse HEAD)" = "$release_sha"
+            make deploy
           host: ${{ secrets.HOST }}
           user: ${{ secrets.USER_NAME }}
           key: ${{ secrets.PRIVATE_KEY }}
