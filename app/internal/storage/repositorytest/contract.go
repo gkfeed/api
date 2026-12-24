@@ -21,6 +21,7 @@ func Run(t *testing.T, factory Factory) {
 	t.Helper()
 	RunFeedCreation(t, factory)
 	RunBatchFeedCreation(t, factory)
+	RunSharing(t, factory)
 	t.Run("ownership ordering pagination and mutations", func(t *testing.T) {
 		fixture := factory(t)
 		feeds, items := fixture.Feeds, fixture.Items
@@ -66,16 +67,16 @@ func Run(t *testing.T, factory Factory) {
 		if err != nil || len(listed) != 3 || listed[0].ID != ids[2] || listed[2].ID != ids[0] {
 			t.Fatalf("List items = %#v, %v", listed, err)
 		}
-		first, err := items.ListPage(ctx, 1, nil, 2)
+		first, err := items.ListPage(ctx, 1, 0, nil, 2)
 		if err != nil || len(first) != 2 {
 			t.Fatalf("first page = %#v, %v", first, err)
 		}
 		cursor := first[1].ID
-		second, err := items.ListPage(ctx, 1, &cursor, 2)
+		second, err := items.ListPage(ctx, 1, 0, &cursor, 2)
 		if err != nil || len(second) != 1 || second[0].ID != ids[0] {
 			t.Fatalf("second page = %#v, %v", second, err)
 		}
-		summaries, err := items.ListSummaryPage(ctx, 1, nil, 2)
+		summaries, err := items.ListSummaryPage(ctx, 1, 0, nil, 2)
 		if err != nil || len(summaries) != len(first) {
 			t.Fatalf("summary page = %#v, %v", summaries, err)
 		}
@@ -85,11 +86,11 @@ func Run(t *testing.T, factory Factory) {
 				t.Fatalf("summary = %#v, want %#v", summaries[i], want)
 			}
 		}
-		summaryTail, err := items.ListSummaryPage(ctx, 1, &cursor, 2)
+		summaryTail, err := items.ListSummaryPage(ctx, 1, 0, &cursor, 2)
 		if err != nil || len(summaryTail) != 1 || summaryTail[0].ID != ids[0] {
 			t.Fatalf("summary tail = %#v, %v", summaryTail, err)
 		}
-		emptySummaries, err := items.ListSummaryPage(ctx, 99, nil, 2)
+		emptySummaries, err := items.ListSummaryPage(ctx, 99, 0, nil, 2)
 		if err != nil || emptySummaries == nil || len(emptySummaries) != 0 {
 			t.Fatalf("empty summaries = %#v, %v", emptySummaries, err)
 		}

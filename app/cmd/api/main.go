@@ -162,6 +162,7 @@ func newHandlerWithLibrary(configuration config.Config, database *sql.DB, librar
 	api.HandleFunc("/add_deleted_items", authenticate(libraryHandler.HandleAddDeletedItems)).Methods(http.MethodPost)
 	api.HandleFunc("/item", authenticate(libraryHandler.HandleGetItemByID)).Methods(http.MethodGet)
 	api.HandleFunc("/get_items", authenticate(libraryHandler.HandleGetItems)).Methods(http.MethodGet)
+	api.HandleFunc("/shares", authenticate(libraryHandler.HandleShareItem)).Methods(http.MethodPost)
 	api.HandleFunc("/items/{id}", authenticate(libraryHandler.HandleDeleteItem)).Methods(http.MethodDelete)
 
 	syncHandler := libraryHandler.SyncHandler(configuration.SyncCursorSecret)
@@ -251,11 +252,14 @@ func (unavailableItems) Get(context.Context, int, int) (library.ItemDetails, err
 func (unavailableItems) List(context.Context, int) ([]library.Item, error) {
 	return nil, errors.New("library storage is unavailable")
 }
-func (unavailableItems) ListPage(context.Context, int, *int, int) ([]library.Item, error) {
+func (unavailableItems) ListPage(context.Context, int, int, *int, int) ([]library.Item, error) {
 	return nil, errors.New("library storage is unavailable")
 }
-func (unavailableItems) ListSummaryPage(context.Context, int, *int, int) ([]library.ItemSummary, error) {
+func (unavailableItems) ListSummaryPage(context.Context, int, int, *int, int) ([]library.ItemSummary, error) {
 	return nil, errors.New("library storage is unavailable")
+}
+func (unavailableItems) Share(context.Context, int, library.ShareInput) (library.ShareResult, error) {
+	return library.ShareResult{}, errors.New("library storage is unavailable")
 }
 func (unavailableItems) Delete(context.Context, int, int) error {
 	return errors.New("library storage is unavailable")

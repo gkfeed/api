@@ -8,7 +8,7 @@ import (
 )
 
 // @Summary      Add feed
-// @Description  Adds a new RSS/YouTube/TikTok feed for the authenticated user.
+// @Description  Adds a new RSS/YouTube/TikTok feed for the authenticated user. Type inbox needs no title or URL and returns the user's single Inbox feed.
 // @Tags         feeds
 // @Accept       json
 // @Produce      json,plain
@@ -35,14 +35,15 @@ func (h *LibraryHandler) HandleAddFeed(w http.ResponseWriter, r *http.Request) {
 	feedInput.Title = strings.TrimSpace(feedInput.Title)
 	feedInput.Type = strings.TrimSpace(feedInput.Type)
 	feedInput.URL = strings.TrimSpace(feedInput.URL)
-	if feedInput.Title == "" || feedInput.Type == "" || feedInput.URL == "" {
+	input := library.CreateFeedInput{Title: feedInput.Title, Type: library.FeedType(feedInput.Type), URL: feedInput.URL}
+	if input.Type == library.InboxFeedType {
+		input = library.InboxFeed()
+	} else if feedInput.Title == "" || feedInput.Type == "" || feedInput.URL == "" {
 		http.Error(w, "title, type and url are required", http.StatusBadRequest)
 		return
 	}
 
-	feed, err := h.feeds.Add(r.Context(), user.ID, library.CreateFeedInput{
-		Title: feedInput.Title, Type: library.FeedType(feedInput.Type), URL: feedInput.URL,
-	})
+	feed, err := h.feeds.Add(r.Context(), user.ID, input)
 	if err != nil {
 		writeInternalServerError(w, err)
 		return

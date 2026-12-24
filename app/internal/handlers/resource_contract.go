@@ -4,7 +4,7 @@ import "net/http"
 
 // ResourceError is the error body for v2 feed reads/deletes and item reads/deletes.
 type ResourceError struct {
-	Error   string `json:"error" validate:"required" enums:"invalid_id,unauthorized,not_found,internal_error,method_not_allowed" example:"not_found"`
+	Error   string `json:"error" validate:"required" enums:"invalid_id,unauthorized,not_found,conflict,internal_error,method_not_allowed" example:"not_found"`
 	Message string `json:"message" validate:"required" example:"Resource not found"`
 }
 

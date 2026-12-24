@@ -46,12 +46,15 @@ func NewFeedCreator(apiKey string) *FeedCreator {
 
 // Prepare performs network work before storage starts its transaction.
 func (c *FeedCreator) Prepare(ctx context.Context, input library.CreateFeedsInput) ([]library.CreateFeedInput, error) {
+	kind := library.FeedType(strings.TrimSpace(string(input.Type)))
+	if kind == library.InboxFeedType && input.Types == nil {
+		return []library.CreateFeedInput{library.InboxFeed()}, nil
+	}
 	u, err := parseFeedURL(input.URL)
 	if err != nil {
 		return nil, err
 	}
 	title := strings.TrimSpace(input.Title)
-	kind := library.FeedType(strings.TrimSpace(string(input.Type)))
 	if len(title) > 1000 {
 		return nil, fmt.Errorf("%w: title is limited to 1000 bytes", ErrInvalidCreation)
 	}

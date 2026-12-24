@@ -11,7 +11,8 @@ func Init(t *testing.T, db *sql.DB) {
 	for _, statement := range []string{
 		"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, hashed_password TEXT)",
 		"CREATE TABLE feed (id INTEGER PRIMARY KEY, title TEXT, url TEXT NOT NULL, type TEXT NOT NULL, user_id INTEGER NOT NULL, UNIQUE(user_id, url, type))",
-		"CREATE TABLE item (id INTEGER PRIMARY KEY, feed_id INTEGER, title TEXT, text TEXT, date DATETIME, link TEXT)",
+		"CREATE TABLE item (id INTEGER PRIMARY KEY AUTOINCREMENT, feed_id INTEGER, title TEXT, text TEXT, date DATETIME, link TEXT)",
+		"CREATE TABLE inbox_deliveries (id TEXT PRIMARY KEY, sender_user_id INTEGER NOT NULL, feed_id INTEGER NOT NULL, item_id INTEGER NOT NULL UNIQUE, note TEXT, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, created_at DATETIME NOT NULL, UNIQUE (sender_user_id, idempotency_key))",
 		"CREATE TABLE item_change_watermarks (user_id INTEGER PRIMARY KEY, pruned_through_id BIGINT NOT NULL)",
 		"CREATE TABLE item_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, item_id INTEGER NOT NULL, payload TEXT)",
 		`CREATE TRIGGER item_insert_change AFTER INSERT ON item BEGIN INSERT INTO item_changes (user_id, item_id, payload) SELECT user_id, NEW.id, json_object('ID', NEW.id, 'FeedID', NEW.feed_id, 'Title', NEW.title, 'Text', NEW.text, 'Date', strftime('%Y-%m-%dT%H:%M:%SZ', NEW.date), 'Link', NEW.link) FROM feed WHERE id = NEW.feed_id; END`,

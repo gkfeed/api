@@ -70,6 +70,8 @@ func resourceError(status int) (handlers.ResourceError, bool) {
 		code, message = "not_found", "Resource not found"
 	case http.StatusMethodNotAllowed:
 		code, message = "method_not_allowed", "Method not allowed"
+	case http.StatusConflict:
+		code, message = "conflict", "Inbox feeds cannot be deleted"
 	case http.StatusInternalServerError:
 		code, message = "internal_error", "Internal Server Error"
 	default:

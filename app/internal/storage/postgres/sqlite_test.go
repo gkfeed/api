@@ -71,11 +71,11 @@ func TestSummaryPageDoesNotReadText(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := NewItemRepository(database)
-	summaries, err := items.ListSummaryPage(t.Context(), 1, nil, 1)
+	summaries, err := items.ListSummaryPage(t.Context(), 1, 0, nil, 1)
 	if err != nil || len(summaries) != 1 || summaries[0].ID != id {
 		t.Fatalf("summary with text reads denied = %#v, %v", summaries, err)
 	}
-	if _, err := items.ListPage(t.Context(), 1, nil, 1); err == nil {
+	if _, err := items.ListPage(t.Context(), 1, 0, nil, 1); err == nil {
 		t.Fatal("full page succeeded despite denying reads of text")
 	}
 }
