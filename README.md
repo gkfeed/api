@@ -111,11 +111,19 @@ docker compose up --build -d
 Docker Compose requires `GKFEED_DATABASE_URL` for an externally provisioned
 PostgreSQL database. It does not start a database or run migrations.
 
-## Releases
+## Branches and releases
 
-Open development pull requests against `main`, the default branch. To release,
-open a pull request from `main` into `prod` and use a merge commit so the release
-branch retains the commits from `main`. Pushes to `prod` run the API checks.
+| Branch | Purpose | Accepts |
+| --- | --- | --- |
+| `main` | Default branch for development | Pull requests with passing CI |
+| `prod` | Deployed releases | Release pull requests from `main`, or urgent hotfixes; merge commits only |
+
+Branch from `main` and open every development pull request against `main`.
+Rulesets block direct pushes, force pushes and deletion of both branches.
+
+To release, open a pull request from `main` into `prod` and use a merge commit
+so `prod` retains the commits from `main`. Pushes to `prod` run the API checks
+and then deploy.
 
 Land hotfixes in `main` first. If `main` holds unreleased work, branch the
 hotfix from `prod`, open the pull request into `prod`, then merge `prod` back
