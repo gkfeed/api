@@ -53,6 +53,12 @@ func TestCheckSchema(t *testing.T) {
 				if _, err := database.Exec("CREATE TABLE public.item_change_watermarks (user_id INTEGER PRIMARY KEY, pruned_through_id BIGINT NOT NULL)"); err != nil {
 					t.Fatal(err)
 				}
+				if err := CheckSchema(t.Context(), database); err == nil {
+					t.Fatal("missing inbox deliveries accepted")
+				}
+				if _, err := database.Exec("CREATE TABLE public.inbox_deliveries (id, sender_user_id, feed_id, item_id, note, idempotency_key, request_hash, created_at)"); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := database.Exec("PRAGMA query_only = ON"); err != nil {
 				t.Fatal(err)

@@ -64,6 +64,10 @@ func writeLibraryError(w http.ResponseWriter, err error) {
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, library.ErrInboxDeletion) || errors.Is(err, library.ErrIdempotencyConflict) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	writeInternalServerError(w, err)
 }
 

@@ -45,7 +45,7 @@ func (r *ItemRepository) SyncPage(ctx context.Context, userID, afterID, maxID in
 			return library.SyncPage{}, fmt.Errorf("read item ceiling: %w", err)
 		}
 	}
-	query := `SELECT ` + itemColumns + ` FROM item JOIN feed ON item.feed_id = feed.id WHERE feed.user_id = $1 AND item.id <= $2`
+	query := `SELECT ` + itemColumns + ` FROM ` + itemTables + ` WHERE feed.user_id = $1 AND item.id <= $2`
 	args := []any{userID, maxID}
 	if afterID > 0 {
 		query += " AND item.id < $3"
@@ -93,7 +93,9 @@ func (r *ItemRepository) Changes(ctx context.Context, userID int, afterSequence 
 	if afterSequence < watermark {
 		return library.ChangesPage{}, library.ErrCursorExpired
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, item_id, payload FROM item_changes WHERE user_id = $1 AND id > $2 ORDER BY id ASC LIMIT $3`, userID, afterSequence, limit+1)
+	rows, err := tx.QueryContext(ctx, `SELECT item_changes.id, item_changes.item_id, item_changes.payload, `+deliveryColumns+`
+		FROM item_changes LEFT JOIN inbox_deliveries ON inbox_deliveries.item_id = item_changes.item_id
+		WHERE item_changes.user_id = $1 AND item_changes.id > $2 ORDER BY item_changes.id ASC LIMIT $3`, userID, afterSequence, limit+1)
 	if err != nil {
 		return library.ChangesPage{}, fmt.Errorf("query item changes: %w", err)
 	}
@@ -102,7 +104,8 @@ func (r *ItemRepository) Changes(ctx context.Context, userID int, afterSequence 
 	for rows.Next() {
 		var change library.Change
 		var payload []byte
-		if err := rows.Scan(&change.Sequence, &change.ItemID, &payload); err != nil {
+		var delivery nullableDelivery
+		if err := rows.Scan(append([]any{&change.Sequence, &change.ItemID, &payload}, delivery.columns()...)...); err != nil {
 			return library.ChangesPage{}, fmt.Errorf("scan item change: %w", err)
 		}
 		if len(payload) > 0 {
@@ -114,6 +117,7 @@ func (r *ItemRepository) Changes(ctx context.Context, userID int, afterSequence 
 				return library.ChangesPage{}, fmt.Errorf("decode item change: %w", err)
 			}
 			item := stored.Item
+			item.Delivery = delivery.value()
 			if stored.Date != "" {
 				for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999", "2006-01-02"} {
 					item.Date, err = time.Parse(layout, stored.Date)
@@ -147,7 +151,8 @@ func (r *ItemRepository) Changes(ctx context.Context, userID int, afterSequence 
 
 const (
 	feedColumns = "feed.id, feed.title, feed.url, feed.type, feed.user_id"
-	itemColumns = "item.id, item.feed_id, item.title, item.text, item.date, item.link"
+	itemColumns = "item.id, item.feed_id, item.title, item.text, item.date, item.link, " + deliveryColumns
+	itemTables  = "item JOIN feed ON item.feed_id = feed.id LEFT JOIN inbox_deliveries ON inbox_deliveries.item_id = item.id"
 )
 
 type FeedRepository struct{ db *sql.DB }
@@ -254,12 +259,15 @@ func (r *FeedRepository) Delete(ctx context.Context, userID, feedID int) error {
 	}
 	defer tx.Rollback()
 
-	var exists int
-	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM feed WHERE id = $1 AND user_id = $2", feedID, userID).Scan(&exists); err != nil {
+	var feedType library.FeedType
+	if err := tx.QueryRowContext(ctx, "SELECT type FROM feed WHERE id = $1 AND user_id = $2", feedID, userID).Scan(&feedType); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return library.ErrNotFound
 		}
 		return fmt.Errorf("find feed: %w", err)
+	}
+	if feedType == library.InboxFeedType {
+		return library.ErrInboxDeletion
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM item WHERE feed_id = $1", feedID); err != nil {
 		return fmt.Errorf("delete feed items: %w", err)
@@ -287,7 +295,7 @@ func NewItemRepository(db *sql.DB) *ItemRepository { return &ItemRepository{db: 
 
 func (r *ItemRepository) Get(ctx context.Context, userID, itemID int) (library.ItemDetails, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT `+itemColumns+`, `+feedColumns+`
-		FROM item JOIN feed ON item.feed_id = feed.id
+		FROM `+itemTables+`
 		WHERE item.id = $1 AND feed.user_id = $2`, itemID, userID)
 	item, feed, err := scanItemWithFeed(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -301,17 +309,17 @@ func (r *ItemRepository) Get(ctx context.Context, userID, itemID int) (library.I
 
 func (r *ItemRepository) List(ctx context.Context, userID int) ([]library.Item, error) {
 	return r.list(ctx, `SELECT `+itemColumns+`
-		FROM item JOIN feed ON item.feed_id = feed.id
+		FROM `+itemTables+`
 		WHERE feed.user_id = $1 ORDER BY item.id DESC`, userID)
 }
 
-func (r *ItemRepository) ListPage(ctx context.Context, userID int, cursor *int, limit int) ([]library.Item, error) {
-	query, args := itemsPageQuery(itemColumns, userID, cursor, limit)
+func (r *ItemRepository) ListPage(ctx context.Context, userID, feedID int, cursor *int, limit int) ([]library.Item, error) {
+	query, args := itemsPageQuery(itemColumns, userID, feedID, cursor, limit)
 	return r.list(ctx, query, args...)
 }
 
-func (r *ItemRepository) ListSummaryPage(ctx context.Context, userID int, cursor *int, limit int) ([]library.ItemSummary, error) {
-	query, args := itemsPageQuery("item.id, item.feed_id, item.title, item.date, item.link", userID, cursor, limit)
+func (r *ItemRepository) ListSummaryPage(ctx context.Context, userID, feedID int, cursor *int, limit int) ([]library.ItemSummary, error) {
+	query, args := itemsPageQuery("item.id, item.feed_id, item.title, item.date, item.link, "+deliveryColumns, userID, feedID, cursor, limit)
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query item summaries: %w", err)
@@ -320,9 +328,11 @@ func (r *ItemRepository) ListSummaryPage(ctx context.Context, userID int, cursor
 	items := make([]library.ItemSummary, 0)
 	for rows.Next() {
 		var item library.ItemSummary
-		if err := rows.Scan(&item.ID, &item.FeedID, &item.Title, &item.Date, &item.Link); err != nil {
+		var delivery nullableDelivery
+		if err := rows.Scan(append([]any{&item.ID, &item.FeedID, &item.Title, &item.Date, &item.Link}, delivery.columns()...)...); err != nil {
 			return nil, fmt.Errorf("scan item summary: %w", err)
 		}
+		item.Delivery = delivery.value()
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -331,14 +341,18 @@ func (r *ItemRepository) ListSummaryPage(ctx context.Context, userID int, cursor
 	return items, nil
 }
 
-func itemsPageQuery(columns string, userID int, cursor *int, limit int) (string, []any) {
+func itemsPageQuery(columns string, userID, feedID int, cursor *int, limit int) (string, []any) {
 	query := `SELECT ` + columns + `
-		FROM item JOIN feed ON item.feed_id = feed.id
+		FROM ` + itemTables + `
 		WHERE feed.user_id = $1`
 	args := []any{userID}
+	if feedID != 0 {
+		args = append(args, feedID)
+		query += fmt.Sprintf(" AND feed.id = $%d", len(args))
+	}
 	if cursor != nil {
-		query += " AND item.id < $2"
 		args = append(args, *cursor)
+		query += fmt.Sprintf(" AND item.id < $%d", len(args))
 	}
 	query += fmt.Sprintf(" ORDER BY item.id DESC LIMIT $%d", len(args)+1)
 	args = append(args, limit)
@@ -390,16 +404,18 @@ func scanFeed(row rowScanner) (library.Feed, error) {
 	return feed, err
 }
 
-func scanItem(row rowScanner) (library.Item, error) {
+// scanItem reads itemColumns followed by any extra destinations.
+func scanItem(row rowScanner, extra ...any) (library.Item, error) {
 	var item library.Item
-	err := row.Scan(&item.ID, &item.FeedID, &item.Title, &item.Text, &item.Date, &item.Link)
+	var delivery nullableDelivery
+	columns := append([]any{&item.ID, &item.FeedID, &item.Title, &item.Text, &item.Date, &item.Link}, delivery.columns()...)
+	err := row.Scan(append(columns, extra...)...)
+	item.Delivery = delivery.value()
 	return item, err
 }
 
 func scanItemWithFeed(row rowScanner) (library.Item, library.Feed, error) {
-	var item library.Item
 	var feed library.Feed
-	err := row.Scan(&item.ID, &item.FeedID, &item.Title, &item.Text, &item.Date, &item.Link,
-		&feed.ID, &feed.Title, &feed.URL, &feed.Type, &feed.UserID)
+	item, err := scanItem(row, &feed.ID, &feed.Title, &feed.URL, &feed.Type, &feed.UserID)
 	return item, feed, err
 }

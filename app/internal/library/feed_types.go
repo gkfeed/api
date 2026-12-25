@@ -52,6 +52,16 @@ var feedTypeOptions = []FeedTypeOption{
 	{Type: "boosty", Description: "Video posts from a Boosty creator."},
 }
 
+// InboxFeedType marks the feed that receives items shared by other users. It has
+// no parser, so it stays out of the catalog above and is never auto-detected.
+const InboxFeedType FeedType = "inbox"
+
+// InboxFeed is the input for every Inbox. Its fixed URL makes the regular
+// (user, URL, type) feed identity allow one Inbox per user.
+func InboxFeed() CreateFeedInput {
+	return CreateFeedInput{Title: "Inbox", Type: InboxFeedType}
+}
+
 func FeedTypeOptions() []FeedTypeOption {
 	return append([]FeedTypeOption(nil), feedTypeOptions...)
 }

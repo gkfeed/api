@@ -30,7 +30,7 @@ type feedCreationError struct {
 }
 
 // @Summary Create subscriptions from a source URL
-// @Description Resolves missing metadata and creates all selected subscriptions atomically. Explicit type or types overrides automatic selection. Repeats return existing feeds without changing them.
+// @Description Resolves missing metadata and creates all selected subscriptions atomically. Explicit type or types overrides automatic selection. Repeats return existing feeds without changing them. Type inbox ignores url and title and returns the user's single Inbox feed.
 // @Tags feeds
 // @Accept json
 // @Produce json,plain

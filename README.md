@@ -18,9 +18,10 @@ deployment, confirm the infra schema and grants, importer completion, sequence
 synchronization, and cutover checks.
 
 Infra owns all DDL. Startup validates the required infra migrations, read access to
-`item_change_watermarks`, and the
+`item_change_watermarks`, the
 `browser_sessions` columns described in the
-[browser session contract](docs/browser-sessions.md). Missing migrations or an
+[browser session contract](docs/browser-sessions.md), and the `inbox_deliveries`
+columns described in [Inbox feed](docs/inbox.md). Missing migrations or an
 unreadable registry prevent startup. Later compatible migrations are allowed,
 but they do not replace the required IDs. Infra must apply migrations through
 its pinned `make migrate` before deployment; the API does not execute DDL.
@@ -139,7 +140,7 @@ for credential precedence, Origin checks and cookie restrictions.
 | `GET` | `/api/v2/feeds/{id}` | Get an owned feed; missing or foreign IDs return `404` |
 | `POST` | `/api/v2/feeds` | Resolve a source and create selected subscriptions atomically |
 | `DELETE` | `/api/v2/feeds/{id}` | Delete a feed and its items |
-| `GET` | `/api/v2/items?limit=<n>&cursor=<id>` | List items with the existing cursor pagination |
+| `GET` | `/api/v2/items?limit=<n>&cursor=<id>&feed_id=<id>` | List items with the existing cursor pagination, optionally from one feed |
 | `GET` | `/api/v2/items/sync` | Start or continue an item sync with an opaque cursor |
 | `GET` | `/api/v2/items/changes` | Read item changes after a sync cursor |
 | `GET` | `/api/v2/items/{id}` | Get an owned item and its feed |
@@ -173,7 +174,9 @@ The URL is required; other fields are optional:
   `typesafe/jev-1.13`, passing the URL and optional supplied title. The response
   must name a type from the API catalog and have confidence at least `0.35`.
   An automatically detected Instagram profile creates posts and stories.
-- The catalog returned by `GET /api/v1/feed_types` also supplies validation and
+- `"type":"inbox"` returns the user's single [Inbox](docs/inbox.md) and ignores
+  the URL and title.
+- The parser catalog returned by `GET /api/v1/feed_types` also supplies validation and
   Jev's choice criteria. It is maintained in the API alongside parser capability
   changes. The frontend's additional `author.today` type is not yet in this API
   catalog; this change does not expand parser support.
@@ -249,6 +252,7 @@ Clients should use the stable `error` code to distinguish failures:
 - `400`, `invalid_id`: the ID must be a positive integer within the server's integer range.
 - `401`, `unauthorized`: credentials are missing or invalid. Authentication challenges and cookie headers are preserved.
 - `404`, `not_found`: the resource is missing or belongs to another user. Both cases return the same body.
+- `409`, `conflict`: an Inbox feed cannot be deleted.
 - `405`, `method_not_allowed`: the method is unsupported on the resource path. `Allow` lists the supported methods.
 - `500`, `internal_error`: the request failed. Internal details are logged rather than returned.
 
@@ -269,12 +273,13 @@ contract described in [`docs/browser-sessions.md`](docs/browser-sessions.md).
 | Method | Route | Authentication | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/list` | Basic, Bearer or cookie | List the user's feeds |
-| `GET` | `/api/v1/feed_types` | None | List feed types supported by the parser |
+| `GET` | `/api/v1/feed_types` | None | List parser feed types and `inbox` |
 | `GET` | `/api/v1/feed` | Basic, Bearer or cookie | Return the user's RSS feed |
 | `POST` | `/api/v1/add` | Basic, Bearer or cookie | Add a feed |
 | `POST` | `/api/v1/add_lazy` | Basic, Bearer or cookie | Add a feed inferred from its URL |
 | `DELETE` | `/api/v1/delete?id=<id>` | Basic, Bearer or cookie | Permanently delete a feed and all its items |
 | `DELETE` | `/api/v1/items/{id}` | Basic, Bearer or cookie | Permanently delete an owned item |
+| `POST` | `/api/v1/shares` | Basic, Bearer or cookie | Copy an owned item into another user's [Inbox](docs/inbox.md) |
 | `POST` | `/api/v1/add_deleted_items` | Basic, Bearer or cookie | Deprecated compatibility stub; returns `410 Gone` |
 | `GET` | `/api/v1/get_items` | Basic, Bearer or cookie | Return cursor-paginated items |
 | `GET` | `/api/v1/item?id=<id>` | Basic, Bearer or cookie | Return the authenticated user's item and its feed |
@@ -289,7 +294,8 @@ contract described in [`docs/browser-sessions.md`](docs/browser-sessions.md).
 | `POST` | `/api/v1/auth/logout` | Refresh token | Revoke the refresh-token family |
 | `POST` | `/api/v1/auth/logout-all` | Basic, Bearer or cookie | Revoke all sessions for the authenticated user |
 
-`POST /api/v1/add` requires `title`, `type` and `url`. Surrounding whitespace
+`POST /api/v1/add` requires `title`, `type` and `url`, except that type `inbox`
+needs only `type`. Surrounding whitespace
 is removed from all three fields. JSON `null`, an empty object, and any missing,
 null, empty or whitespace-only required field return `400` before storage is
 called. These errors use the existing v1 plain-text format. Legacy creation
