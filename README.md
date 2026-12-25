@@ -71,7 +71,7 @@ cd app && go test ./...
 runs the existing Swagger/HTTP tests and vet. The first run downloads the
 pinned tools. `make build` writes `.cache/bin/gkfeed-api`.
 
-CI runs on PRs targeting `v1` and pushes to `v1`, and publishes JSON/YAML
+CI runs on PRs targeting `main` and pushes to `main`, and publishes JSON/YAML
 in a `swagger-<tested commit SHA>` Actions artifact. Consumers of the former
 raw GitHub paths should use that artifact or `/api/swagger/doc.json`.
 Swagger UI remains at `/api/swagger/index.html`.
@@ -111,11 +111,23 @@ docker compose up --build -d
 Docker Compose requires `GKFEED_DATABASE_URL` for an externally provisioned
 PostgreSQL database. It does not start a database or run migrations.
 
-## Releases
+## Branches and releases
 
-Open development pull requests against `v1`, the default branch. To release,
-open a pull request from `v1` into `prod` and use a merge commit so the release
-branch retains the commits from `v1`. Pushes to `prod` run the API checks.
+| Branch | Purpose | Accepts |
+| --- | --- | --- |
+| `main` | Default branch for development | Pull requests with passing CI |
+| `prod` | Deployed releases | Release pull requests from `main`, or urgent hotfixes; merge commits only |
+
+Branch from `main` and open every development pull request against `main`.
+Rulesets block direct pushes, force pushes and deletion of both branches.
+
+To release, open a pull request from `main` into `prod` and use a merge commit
+so `prod` retains the commits from `main`. Pushes to `prod` run the API checks
+and then deploy.
+
+Land hotfixes in `main` first. If `main` holds unreleased work, branch the
+hotfix from `prod`, open the pull request into `prod`, then merge `prod` back
+into `main` through a pull request.
 
 For the PostgreSQL cutover, complete the infra schema, grants, importer,
 sequence synchronization, and cutover checks. Then run the Deploy workflow on
