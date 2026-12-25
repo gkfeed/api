@@ -71,7 +71,7 @@ cd app && go test ./...
 runs the existing Swagger/HTTP tests and vet. The first run downloads the
 pinned tools. `make build` writes `.cache/bin/gkfeed-api`.
 
-CI runs on PRs targeting `v1` and pushes to `v1`, and publishes JSON/YAML
+CI runs on PRs targeting `main` and pushes to `main`, and publishes JSON/YAML
 in a `swagger-<tested commit SHA>` Actions artifact. Consumers of the former
 raw GitHub paths should use that artifact or `/api/swagger/doc.json`.
 Swagger UI remains at `/api/swagger/index.html`.
@@ -113,9 +113,13 @@ PostgreSQL database. It does not start a database or run migrations.
 
 ## Releases
 
-Open development pull requests against `v1`, the default branch. To release,
-open a pull request from `v1` into `prod` and use a merge commit so the release
-branch retains the commits from `v1`. Pushes to `prod` run the API checks.
+Open development pull requests against `main`, the default branch. To release,
+open a pull request from `main` into `prod` and use a merge commit so the release
+branch retains the commits from `main`. Pushes to `prod` run the API checks.
+
+Land hotfixes in `main` first. If `main` holds unreleased work, branch the
+hotfix from `prod`, open the pull request into `prod`, then merge `prod` back
+into `main` through a pull request.
 
 For the PostgreSQL cutover, complete the infra schema, grants, importer,
 sequence synchronization, and cutover checks. Then run the Deploy workflow on
