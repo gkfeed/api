@@ -24,6 +24,7 @@ type getItemSummariesResponse struct {
 // @Produce      json
 // @Param        limit   query     int  false  "Items per page (default 100)"
 // @Param        cursor  query     int  false  "Pagination cursor (item ID)"
+// @Param        feed_id query     int  false  "Return only items from this feed; a missing or foreign feed yields an empty page"
 // @Param        view    query     string false "Item representation (summary omits text)" Enums(full, summary) default(full)
 // @Security     BasicAuth
 // @Security     BearerAuth
@@ -43,6 +44,7 @@ func (h *LibraryHandler) HandleGetItems(w http.ResponseWriter, r *http.Request) 
 // @Produce      json
 // @Param        limit   query     int  false  "Items per page" default(100) minimum(1) maximum(500)
 // @Param        cursor  query     int  false  "Pagination cursor (item ID)"
+// @Param        feed_id query     int  false  "Return only items from this feed; a missing or foreign feed yields an empty page"
 // @Param        view    query     string false "Item representation (summary omits text)" Enums(full, summary) default(full)
 // @Security     BasicAuth
 // @Security     BearerAuth
@@ -72,6 +74,11 @@ func (h *LibraryHandler) handleGetItems(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
+	feedID, ok := positiveQueryInt(w, r, "feed_id", 0, false)
+	if !ok {
+		return
+	}
+
 	view := "full"
 	if values, present := r.URL.Query()["view"]; present {
 		if len(values) != 1 || (values[0] != "full" && values[0] != "summary") {
@@ -81,7 +88,7 @@ func (h *LibraryHandler) handleGetItems(w http.ResponseWriter, r *http.Request, 
 		view = values[0]
 	}
 	if view == "summary" {
-		page, err := h.service.ListItemSummariesPage(r.Context(), user.ID, cursor, limit)
+		page, err := h.service.ListItemSummariesPage(r.Context(), user.ID, feedID, cursor, limit)
 		if err != nil {
 			writeInternalServerError(w, err)
 			return
@@ -90,7 +97,7 @@ func (h *LibraryHandler) handleGetItems(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	page, err := h.service.ListItemsPage(r.Context(), user.ID, cursor, limit)
+	page, err := h.service.ListItemsPage(r.Context(), user.ID, feedID, cursor, limit)
 	if err != nil {
 		writeInternalServerError(w, err)
 		return

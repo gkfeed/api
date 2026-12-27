@@ -27,6 +27,16 @@ type itemDTO struct {
 	Text   string    `json:"text"`
 	Date   time.Time `json:"date"`
 	Link   string    `json:"link"`
+
+	Delivery *deliveryDTO `json:"delivery,omitempty"`
+}
+
+// deliveryDTO is present only on items received through a share.
+type deliveryDTO struct {
+	ID           string    `json:"delivery_id"`
+	SenderUserID int       `json:"sender_user_id"`
+	Note         *string   `json:"note,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type itemSummaryDTO struct {
@@ -35,12 +45,22 @@ type itemSummaryDTO struct {
 	Title  string    `json:"title"`
 	Date   time.Time `json:"date"`
 	Link   string    `json:"link"`
+
+	Delivery *deliveryDTO `json:"delivery,omitempty"`
+}
+
+func toDeliveryDTO(delivery *library.Delivery) *deliveryDTO {
+	if delivery == nil {
+		return nil
+	}
+	dto := deliveryDTO(*delivery)
+	return &dto
 }
 
 func itemSummaryDTOs(items []library.ItemSummary) []itemSummaryDTO {
 	result := make([]itemSummaryDTO, 0, len(items))
 	for _, item := range items {
-		result = append(result, itemSummaryDTO{ID: item.ID, FeedID: item.FeedID, Title: item.Title, Date: item.Date, Link: item.Link})
+		result = append(result, itemSummaryDTO{ID: item.ID, FeedID: item.FeedID, Title: item.Title, Date: item.Date, Link: item.Link, Delivery: toDeliveryDTO(item.Delivery)})
 	}
 	return result
 }
@@ -58,7 +78,7 @@ func feedDTOs(feeds []library.Feed) []feedDTO {
 }
 
 func toItemDTO(item library.Item) itemDTO {
-	return itemDTO{ID: item.ID, FeedID: item.FeedID, Title: item.Title, Text: item.Text, Date: item.Date, Link: item.Link}
+	return itemDTO{ID: item.ID, FeedID: item.FeedID, Title: item.Title, Text: item.Text, Date: item.Date, Link: item.Link, Delivery: toDeliveryDTO(item.Delivery)}
 }
 
 func itemDTOs(items []library.Item) []itemDTO {

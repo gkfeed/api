@@ -17,6 +17,7 @@ import (
 // @Failure      401
 // @Failure      403 {string} string "Browser-session Origin policy rejected the request; response is text/plain"
 // @Failure      404
+// @Failure      409 {string} string "Inbox feeds cannot be deleted"
 // @Failure      500
 // @Router       /api/v1/delete [delete]
 func (h *LibraryHandler) HandleDeleteFeed(w http.ResponseWriter, r *http.Request) {
@@ -36,6 +37,7 @@ func (h *LibraryHandler) HandleDeleteFeed(w http.ResponseWriter, r *http.Request
 // @Failure      401 {object} ResourceError "unauthorized: missing or invalid credentials"
 // @Failure      403 {string} string "Browser-session Origin policy rejected the request; response is text/plain"
 // @Failure      404 {object} ResourceError "not_found: feed is missing or belongs to another user"
+// @Failure      409 {object} ResourceError "conflict: Inbox feeds cannot be deleted"
 // @Failure      405 {object} ResourceError "method_not_allowed: use GET or DELETE on this path"
 // @Failure      500 {object} ResourceError "internal_error: request failed"
 // @Header       401 {string} WWW-Authenticate "Basic authentication challenge for realm Restricted"

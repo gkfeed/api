@@ -9,6 +9,8 @@ import (
 
 var ErrCursorExpired = errors.New("item sync cursor expired")
 var ErrNotFound = errors.New("library resource not found")
+var ErrInboxDeletion = errors.New("Inbox feeds cannot be deleted")
+var ErrIdempotencyConflict = errors.New("idempotency key was already used for a different request")
 
 type FeedType string
 
@@ -32,6 +34,31 @@ type Item struct {
 	Text   string
 	Date   time.Time
 	Link   string
+	// Delivery is set only on items received through a share.
+	Delivery *Delivery
+}
+
+// Delivery describes how a shared item reached its Inbox.
+type Delivery struct {
+	ID           string
+	SenderUserID int
+	Note         *string
+	CreatedAt    time.Time
+}
+
+type ShareInput struct {
+	ItemID          int
+	RecipientUserID int
+	Note            *string
+	IdempotencyKey  string
+}
+
+// ShareResult identifies the recipient's independent copy of a shared item.
+type ShareResult struct {
+	Delivery
+	ItemID  int
+	FeedID  int
+	Created bool
 }
 
 // ItemSummary contains the fields needed to choose an item without loading its text.
@@ -41,6 +68,8 @@ type ItemSummary struct {
 	Title  string
 	Date   time.Time
 	Link   string
+
+	Delivery *Delivery
 }
 
 type ItemDetails struct {
@@ -102,12 +131,14 @@ type FeedRepository interface {
 	Delete(ctx context.Context, userID, feedID int) error
 }
 
+// ItemRepository page methods treat a zero feedID as all of the user's feeds.
 type ItemRepository interface {
 	Get(ctx context.Context, userID, itemID int) (ItemDetails, error)
 	List(ctx context.Context, userID int) ([]Item, error)
-	ListPage(ctx context.Context, userID int, cursor *int, limit int) ([]Item, error)
-	ListSummaryPage(ctx context.Context, userID int, cursor *int, limit int) ([]ItemSummary, error)
+	ListPage(ctx context.Context, userID, feedID int, cursor *int, limit int) ([]Item, error)
+	ListSummaryPage(ctx context.Context, userID, feedID int, cursor *int, limit int) ([]ItemSummary, error)
 	Delete(ctx context.Context, userID, itemID int) error
+	Share(ctx context.Context, userID int, input ShareInput) (ShareResult, error)
 	SyncPage(ctx context.Context, userID, afterID, maxID int, sequence int64, limit int) (SyncPage, error)
 	Changes(ctx context.Context, userID int, afterSequence int64, limit int) (ChangesPage, error)
 }
@@ -143,12 +174,12 @@ func (s *Service) ListItems(ctx context.Context, userID int) ([]Item, error) {
 	return items, nil
 }
 
-func (s *Service) ListItemsPage(ctx context.Context, userID int, cursor *int, limit int) (Page, error) {
+func (s *Service) ListItemsPage(ctx context.Context, userID, feedID int, cursor *int, limit int) (Page, error) {
 	if limit < 1 || limit == math.MaxInt || (cursor != nil && *cursor < 0) {
 		return Page{}, errors.New("invalid item pagination")
 	}
 
-	items, err := s.items.ListPage(ctx, userID, cursor, limit+1)
+	items, err := s.items.ListPage(ctx, userID, feedID, cursor, limit+1)
 	if err != nil {
 		return Page{}, err
 	}
@@ -163,11 +194,11 @@ func (s *Service) ListItemsPage(ctx context.Context, userID int, cursor *int, li
 	return Page{Items: items[:limit], NextCursor: &nextCursor}, nil
 }
 
-func (s *Service) ListItemSummariesPage(ctx context.Context, userID int, cursor *int, limit int) (SummaryPage, error) {
+func (s *Service) ListItemSummariesPage(ctx context.Context, userID, feedID int, cursor *int, limit int) (SummaryPage, error) {
 	if limit < 1 || limit == math.MaxInt || (cursor != nil && *cursor < 0) {
 		return SummaryPage{}, errors.New("invalid item pagination")
 	}
-	items, err := s.items.ListSummaryPage(ctx, userID, cursor, limit+1)
+	items, err := s.items.ListSummaryPage(ctx, userID, feedID, cursor, limit+1)
 	if err != nil {
 		return SummaryPage{}, err
 	}

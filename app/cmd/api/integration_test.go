@@ -23,6 +23,15 @@ type apiItem struct {
 	Text   string `json:"text"`
 	Date   string `json:"date"`
 	Link   string `json:"link"`
+
+	Delivery *apiDelivery `json:"delivery"`
+}
+
+type apiDelivery struct {
+	ID           string  `json:"delivery_id"`
+	SenderUserID int     `json:"sender_user_id"`
+	Note         *string `json:"note"`
+	CreatedAt    string  `json:"created_at"`
 }
 
 type apiFeedMutation struct {

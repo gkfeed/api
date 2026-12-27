@@ -31,9 +31,17 @@ func CheckSchema(ctx context.Context, database *sql.DB) error {
 	if !ready {
 		return fmt.Errorf("required infra migrations through %s are not applied", ItemWatermarksMigration)
 	}
-	rows, err := database.QueryContext(ctx, "SELECT user_id, pruned_through_id FROM public.item_change_watermarks LIMIT 0")
-	if err != nil {
-		return fmt.Errorf("check item change watermarks: %w", err)
+	for _, table := range []struct{ name, columns string }{
+		{"item_change_watermarks", "user_id, pruned_through_id"},
+		{"inbox_deliveries", "id, sender_user_id, feed_id, item_id, note, idempotency_key, request_hash, created_at"},
+	} {
+		rows, err := database.QueryContext(ctx, "SELECT "+table.columns+" FROM public."+table.name+" LIMIT 0")
+		if err != nil {
+			return fmt.Errorf("check infra table %s: %w", table.name, err)
+		}
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("check infra table %s: %w", table.name, err)
+		}
 	}
-	return rows.Close()
+	return nil
 }

@@ -162,10 +162,15 @@ func newHandlerWithLibrary(configuration config.Config, database *sql.DB, librar
 	api.HandleFunc("/add_deleted_items", authenticate(libraryHandler.HandleAddDeletedItems)).Methods(http.MethodPost)
 	api.HandleFunc("/item", authenticate(libraryHandler.HandleGetItemByID)).Methods(http.MethodGet)
 	api.HandleFunc("/get_items", authenticate(libraryHandler.HandleGetItems)).Methods(http.MethodGet)
+	api.HandleFunc("/shares", authenticate(libraryHandler.HandleShareItem)).Methods(http.MethodPost)
 	api.HandleFunc("/items/{id}", authenticate(libraryHandler.HandleDeleteItem)).Methods(http.MethodDelete)
 
 	syncHandler := libraryHandler.SyncHandler(configuration.SyncCursorSecret)
 	v2 := router.PathPrefix("/api/v2").Subrouter()
+	keys := handlers.MCPKeys{DB: database}
+	v2.HandleFunc("/mcp-keys", browserSessions.Authenticate(keys.Manage)).Methods("GET", "POST")
+	v2.HandleFunc("/mcp-keys/{key}", browserSessions.Authenticate(keys.Manage)).Methods("PATCH", "DELETE")
+	router.Handle("/mcp", keys.Endpoint(libraryHandler, configuration.AllowedOrigins))
 	v2.HandleFunc("/feeds", authenticate(libraryHandler.HandleListResourceFeeds)).Methods(http.MethodGet)
 	v2.HandleFunc("/feeds", authenticate(libraryHandler.HandleCreateFeed)).Methods(http.MethodPost)
 	v2.HandleFunc("/feeds/{id}", authenticate(libraryHandler.HandleGetFeed)).Methods(http.MethodGet)
@@ -221,7 +226,7 @@ func newHandlerWithLibrary(configuration config.Config, database *sql.DB, librar
 	corsHandler := cors.New(cors.Options{
 		AllowedOrigins:   configuration.AllowedOrigins,
 		AllowedHeaders:   []string{"*"},
-		AllowedMethods:   []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete},
+		AllowedMethods:   []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPatch, http.MethodDelete},
 		AllowCredentials: true,
 	}).Handler(resourceErrors(router))
 
@@ -251,11 +256,14 @@ func (unavailableItems) Get(context.Context, int, int) (library.ItemDetails, err
 func (unavailableItems) List(context.Context, int) ([]library.Item, error) {
 	return nil, errors.New("library storage is unavailable")
 }
-func (unavailableItems) ListPage(context.Context, int, *int, int) ([]library.Item, error) {
+func (unavailableItems) ListPage(context.Context, int, int, *int, int) ([]library.Item, error) {
 	return nil, errors.New("library storage is unavailable")
 }
-func (unavailableItems) ListSummaryPage(context.Context, int, *int, int) ([]library.ItemSummary, error) {
+func (unavailableItems) ListSummaryPage(context.Context, int, int, *int, int) ([]library.ItemSummary, error) {
 	return nil, errors.New("library storage is unavailable")
+}
+func (unavailableItems) Share(context.Context, int, library.ShareInput) (library.ShareResult, error) {
+	return library.ShareResult{}, errors.New("library storage is unavailable")
 }
 func (unavailableItems) Delete(context.Context, int, int) error {
 	return errors.New("library storage is unavailable")
