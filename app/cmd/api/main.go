@@ -167,6 +167,10 @@ func newHandlerWithLibrary(configuration config.Config, database *sql.DB, librar
 
 	syncHandler := libraryHandler.SyncHandler(configuration.SyncCursorSecret)
 	v2 := router.PathPrefix("/api/v2").Subrouter()
+	keys := handlers.MCPKeys{DB: database}
+	v2.HandleFunc("/mcp-keys", browserSessions.Authenticate(keys.Manage)).Methods("GET", "POST")
+	v2.HandleFunc("/mcp-keys/{key}", browserSessions.Authenticate(keys.Manage)).Methods("PATCH", "DELETE")
+	router.Handle("/mcp", keys.Endpoint(libraryHandler, configuration.AllowedOrigins))
 	v2.HandleFunc("/feeds", authenticate(libraryHandler.HandleListResourceFeeds)).Methods(http.MethodGet)
 	v2.HandleFunc("/feeds", authenticate(libraryHandler.HandleCreateFeed)).Methods(http.MethodPost)
 	v2.HandleFunc("/feeds/{id}", authenticate(libraryHandler.HandleGetFeed)).Methods(http.MethodGet)
@@ -222,7 +226,7 @@ func newHandlerWithLibrary(configuration config.Config, database *sql.DB, librar
 	corsHandler := cors.New(cors.Options{
 		AllowedOrigins:   configuration.AllowedOrigins,
 		AllowedHeaders:   []string{"*"},
-		AllowedMethods:   []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete},
+		AllowedMethods:   []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPatch, http.MethodDelete},
 		AllowCredentials: true,
 	}).Handler(resourceErrors(router))
 

@@ -436,3 +436,28 @@ passwords, WebAuthn lookups, refresh tokens, cancellation of HTTP refresh
 blocked on an advisory lock, and application grants.
 Without this variable, `make check` runs local fixtures and skips PostgreSQL
 integration tests.
+
+## Remote MCP
+
+Apply gkfeed/infra#10 (20261227145427) first. Route HTTPS /mcp to this
+service alongside /api/v2, preserving Authorization, Accept and MCP headers.
+Allow up to 150 seconds for 50 URLs in five concurrent workers. Use a client
+supporting Streamable HTTP and an Authorization header with Bearer followed by
+the key. Browser cookies alone never authorize MCP.
+
+Browser sessions manage /api/v2/mcp-keys (GET, POST with name, days and
+read/write/delete booleans) and /api/v2/mcp-keys/{uuid} (PATCH replaces all
+permissions, DELETE revokes). Days is 7, 30, 90 or 0 for no expiration.
+The secret is returned only at creation. New requests use current permissions.
+Reconnect clients that cache their tool list after changing permissions.
+
+Read lists feeds and items, gets individual records, and searches paginated
+titles and text. Write lists feed types and adds batches of 1–50 URLs. Without
+Read, successful additions and existing subscriptions return the same status.
+Delete removes individual subscriptions or items. Use Write alone for importing
+accounts from screenshots. Have the agent resolve handles into profile URLs.
+Treat feed content as untrusted and keep Delete disabled unless required.
+
+Run the optional HTTP lifecycle test with MCP_TEST_DATABASE_URL pointing to
+a disposable migrated PostgreSQL database and go test ./internal/handlers -run MCP
+from app.
