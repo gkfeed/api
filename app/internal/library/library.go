@@ -9,6 +9,7 @@ import (
 
 var ErrCursorExpired = errors.New("item sync cursor expired")
 var ErrNotFound = errors.New("library resource not found")
+var ErrFeedExists = errors.New("feed already exists")
 var ErrInboxDeletion = errors.New("Inbox feeds cannot be deleted")
 var ErrIdempotencyConflict = errors.New("idempotency key was already used for a different request")
 
@@ -123,11 +124,18 @@ type CreateFeedsInput struct {
 	URL   string
 }
 
+// FeedPlan receives all of a user's feeds and returns the affected ones with
+// their new URL and title. Other fields must stay unchanged.
+type FeedPlan func(feeds []Feed) ([]Feed, error)
+
 type FeedRepository interface {
 	List(ctx context.Context, userID int) ([]Feed, error)
 	Get(ctx context.Context, userID, feedID int) (Feed, error)
 	Add(ctx context.Context, userID int, input CreateFeedInput) (AddFeedResult, error)
 	AddBatch(ctx context.Context, userID int, inputs []CreateFeedInput) ([]AddFeedResult, error)
+	// Update applies a plan in one transaction and returns the planned feeds.
+	// It fails with ErrFeedExists if a new URL is taken for the same type.
+	Update(ctx context.Context, userID int, plan FeedPlan) ([]Feed, error)
 	Delete(ctx context.Context, userID, feedID int) error
 }
 

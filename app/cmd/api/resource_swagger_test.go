@@ -40,7 +40,11 @@ func TestSwaggerResourceErrorScope(t *testing.T) {
 		statuses := []string{"401", "405", "500"}
 		if path != "/api/v2/feeds" {
 			statuses = append(statuses, "400", "404")
-			if len(doc.Parameters) != 1 || doc.Parameters[0].Name != "id" || doc.Parameters[0].Minimum != 1 {
+			parameters := 1
+			if operation.method == http.MethodPatch {
+				parameters = 2 // The body follows the ID.
+			}
+			if len(doc.Parameters) != parameters || doc.Parameters[0].Name != "id" || doc.Parameters[0].Minimum != 1 {
 				t.Fatalf("%s %s ID parameter = %#v", operation.method, path, doc.Parameters)
 			}
 		}
@@ -53,6 +57,13 @@ func TestSwaggerResourceErrorScope(t *testing.T) {
 	list := document.Paths["/api/v2/feeds"]["get"].Responses["200"].Schema
 	if list.Type != "array" || list.Items.Ref != "#/definitions/handlers.feedDTO" {
 		t.Fatalf("v2 feed list schema = %#v", list)
+	}
+	rename := document.Paths["/api/v2/feeds/{id}"]["patch"].Responses
+	if schema := rename["200"].Schema; schema.Type != "array" || schema.Items.Ref != "#/definitions/handlers.feedDTO" {
+		t.Fatalf("v2 feed rename schema = %#v", schema)
+	}
+	if ref := rename["409"].Schema.Ref; ref != "#/definitions/handlers.ResourceError" {
+		t.Fatalf("v2 feed rename conflict schema = %q", ref)
 	}
 	for _, operation := range []struct{ path, method string }{
 		{"/api/v1/list", "get"},

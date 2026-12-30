@@ -286,3 +286,35 @@ func TestPostgresChangesDuringPruning(t *testing.T) {
 		t.Fatalf("after pruning: %v", err)
 	}
 }
+
+// A subscription committed between the plan and the write is reported as a
+// duplicate, not as a storage failure.
+func TestPostgresFeedUpdateReportsConcurrentDuplicate(t *testing.T) {
+	admin, app := postgresFixture(t)
+	feeds := NewFeedRepository(app)
+	posts, err := feeds.Add(t.Context(), 1, library.CreateFeedInput{Title: "old", Type: "inst", URL: "https://old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stories, err := feeds.Add(t.Context(), 1, library.CreateFeedInput{Title: "old", Type: "stories", URL: "https://old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = feeds.Update(t.Context(), 1, func(stored []library.Feed) ([]library.Feed, error) {
+		if _, err := admin.Exec("INSERT INTO feed (title,type,url,user_id) VALUES ('new','inst','https://new',1)"); err != nil {
+			return nil, err
+		}
+		for i := range stored {
+			stored[i].URL = "https://new"
+		}
+		return stored, nil
+	})
+	if !errors.Is(err, library.ErrFeedExists) {
+		t.Fatalf("Update() error = %v", err)
+	}
+	for _, want := range []library.Feed{posts.Feed, stories.Feed} {
+		if got, err := feeds.Get(t.Context(), 1, want.ID); err != nil || got != want {
+			t.Fatalf("feed after conflict = %#v, %v; want %#v", got, err, want)
+		}
+	}
+}

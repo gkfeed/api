@@ -12,12 +12,13 @@ import (
 	"gkfeed/api/internal/config"
 )
 
-var resourceOperations = []struct{ method, path string }{
-	{http.MethodGet, "/api/v2/feeds"},
-	{http.MethodGet, "/api/v2/feeds/11"},
-	{http.MethodDelete, "/api/v2/feeds/11"},
-	{http.MethodGet, "/api/v2/items/22"},
-	{http.MethodDelete, "/api/v2/items/22"},
+var resourceOperations = []struct{ method, path, body string }{
+	{http.MethodGet, "/api/v2/feeds", ""},
+	{http.MethodGet, "/api/v2/feeds/11", ""},
+	{http.MethodPatch, "/api/v2/feeds/11", `{"url":"https://www.instagram.com/new"}`},
+	{http.MethodDelete, "/api/v2/feeds/11", ""},
+	{http.MethodGet, "/api/v2/items/22", ""},
+	{http.MethodDelete, "/api/v2/items/22", ""},
 }
 
 func resourceRequest(handler http.Handler, method, path, credentials string, body ...string) *httptest.ResponseRecorder {
@@ -75,7 +76,7 @@ func TestResourceErrorsRequireAuthentication(t *testing.T) {
 	for _, operation := range resourceOperations {
 		for _, credentials := range []string{"", "wrong-password", "Bearer invalid-token"} {
 			t.Run(operation.method+operation.path+credentials, func(t *testing.T) {
-				response := resourceRequest(handler, operation.method, operation.path, credentials)
+				response := resourceRequest(handler, operation.method, operation.path, credentials, operation.body)
 				assertResourceError(t, response, 401, "unauthorized", "Unauthorized")
 				if got := response.Header().Values("WWW-Authenticate"); !slices.Equal(got, []string{"Bearer", `Basic realm="Restricted"`}) {
 					t.Fatalf("authentication challenges = %q", got)
@@ -91,11 +92,19 @@ func TestResourceErrorsValidateIDAndOwnership(t *testing.T) {
 	database := resourceTestDatabase(t)
 	handler := newHandler(config.Config{}, database)
 	for _, resource := range []string{"feeds", "items"} {
-		for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		methods := []string{http.MethodGet, http.MethodDelete}
+		if resource == "feeds" {
+			methods = append(methods, http.MethodPatch)
+		}
+		for _, method := range methods {
+			body := ""
+			if method == http.MethodPatch {
+				body = `{"url":"https://www.instagram.com/new"}`
+			}
 			for _, id := range []string{"nope", "0", "-1", strings.Repeat("9", 32)} {
 				path := "/api/v2/" + resource + "/" + id
 				t.Run(method+path, func(t *testing.T) {
-					response := resourceRequest(handler, method, path, "owner")
+					response := resourceRequest(handler, method, path, "owner", body)
 					assertResourceError(t, response, 400, "invalid_id", "ID must be a positive integer")
 				})
 			}
@@ -103,8 +112,8 @@ func TestResourceErrorsValidateIDAndOwnership(t *testing.T) {
 			if resource == "items" {
 				id = "22"
 			}
-			foreign := resourceRequest(handler, method, "/api/v2/"+resource+"/"+id, "other")
-			missing := resourceRequest(handler, method, "/api/v2/"+resource+"/999", "owner")
+			foreign := resourceRequest(handler, method, "/api/v2/"+resource+"/"+id, "other", body)
+			missing := resourceRequest(handler, method, "/api/v2/"+resource+"/999", "owner", body)
 			assertResourceError(t, foreign, 404, "not_found", "Resource not found")
 			assertResourceError(t, missing, 404, "not_found", "Resource not found")
 			if foreign.Body.String() != missing.Body.String() {
@@ -165,7 +174,7 @@ func TestResourceErrorsHideStorageFailures(t *testing.T) {
 	}
 	for _, operation := range resourceOperations {
 		t.Run(operation.method+operation.path, func(t *testing.T) {
-			response := resourceRequest(handler, operation.method, operation.path, credentials)
+			response := resourceRequest(handler, operation.method, operation.path, credentials, operation.body)
 			assertResourceError(t, response, 500, "internal_error", "Internal Server Error")
 		})
 	}
@@ -181,10 +190,10 @@ func TestResourceMethodErrors(t *testing.T) {
 	handler := newHandler(config.Config{}, nil)
 	for _, test := range []struct{ method, path, allow string }{
 		{http.MethodDelete, "/api/v2/feeds", "GET, POST"},
-		{http.MethodPatch, "/api/v2/feeds/11", "GET, DELETE"},
+		{http.MethodPut, "/api/v2/feeds/11", "GET, PATCH, DELETE"},
 		{http.MethodPost, "/api/v2/items/22", "GET, DELETE"},
 		{http.MethodPatch, "/api/v2/items/nope", "GET, DELETE"},
-		{http.MethodHead, "/api/v2/feeds/11", "GET, DELETE"},
+		{http.MethodHead, "/api/v2/feeds/11", "GET, PATCH, DELETE"},
 	} {
 		t.Run(test.method+test.path, func(t *testing.T) {
 			response := resourceRequest(handler, test.method, test.path, "")

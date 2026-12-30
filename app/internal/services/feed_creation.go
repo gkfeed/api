@@ -101,7 +101,7 @@ func (c *FeedCreator) Prepare(ctx context.Context, input library.CreateFeedsInpu
 	}
 	fallbackTitle := titleFromURL(u)
 	if username := instagramUsername(u); username != "" {
-		canonical = "https://www.instagram.com/" + strings.ToLower(username)
+		canonical = instagramProfileURL(username)
 		fallbackTitle = username
 		if automatic && (types[0] == "inst" || types[0] == "stories") {
 			types = []library.FeedType{"inst", "stories"}
@@ -178,6 +178,10 @@ func instagramUsername(u *url.URL) string {
 		return ""
 	}
 	return name
+}
+
+func instagramProfileURL(username string) string {
+	return "https://www.instagram.com/" + strings.ToLower(username)
 }
 
 func titleFromURL(u *url.URL) string {

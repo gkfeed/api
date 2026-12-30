@@ -9,6 +9,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"gkfeed/api/internal/library"
 )
 
@@ -160,7 +162,13 @@ type FeedRepository struct{ db *sql.DB }
 func NewFeedRepository(db *sql.DB) *FeedRepository { return &FeedRepository{db: db} }
 
 func (r *FeedRepository) List(ctx context.Context, userID int) ([]library.Feed, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT "+feedColumns+" FROM feed WHERE user_id = $1 ORDER BY id DESC", userID)
+	return listFeeds(ctx, r.db, userID)
+}
+
+func listFeeds(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, userID int) ([]library.Feed, error) {
+	rows, err := db.QueryContext(ctx, "SELECT "+feedColumns+" FROM feed WHERE user_id = $1 ORDER BY id DESC", userID)
 	if err != nil {
 		return nil, fmt.Errorf("query feeds: %w", err)
 	}
@@ -243,13 +251,59 @@ func addFeed(ctx context.Context, db feedQuerier, userID int, input library.Crea
 		return library.AddFeedResult{}, fmt.Errorf("insert feed: %w", err)
 	}
 	// Use a separate statement so a concurrent insert that won the conflict
-	// is visible after it commits. A no-op UPDATE would require feed UPDATE
-	// privileges, which the infra application role intentionally does not have.
+	// is visible after it commits. A no-op UPDATE would lock and rewrite the
+	// existing row on every repeat.
 	feed, err = scanFeed(db.QueryRowContext(ctx, "SELECT "+feedColumns+" FROM feed WHERE user_id = $1 AND url = $2 AND type = $3", userID, input.URL, input.Type))
 	if err != nil {
 		return library.AddFeedResult{}, fmt.Errorf("get existing feed: %w", err)
 	}
 	return library.AddFeedResult{Feed: feed}, nil
+}
+
+// Update writes only the feeds that the plan changed. The descending ID order of
+// listFeeds makes concurrent updates lock shared rows in the same order.
+func (r *FeedRepository) Update(ctx context.Context, userID int, plan library.FeedPlan) ([]library.Feed, error) {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, fmt.Errorf("begin feed update: %w", err)
+	}
+	defer tx.Rollback()
+	feeds, err := listFeeds(ctx, tx, userID)
+	if err != nil {
+		return nil, err
+	}
+	stored := make(map[int]library.Feed, len(feeds))
+	for _, feed := range feeds {
+		stored[feed.ID] = feed
+	}
+	planned, err := plan(feeds)
+	if err != nil {
+		return nil, err
+	}
+	for _, feed := range planned {
+		if feed == stored[feed.ID] {
+			continue
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE feed SET url = $1, title = $2 WHERE id = $3 AND user_id = $4", feed.URL, feed.Title, feed.ID, userID)
+		var databaseError *pgconn.PgError
+		if errors.As(err, &databaseError) && databaseError.Code == "23505" { // unique_violation
+			return nil, library.ErrFeedExists
+		}
+		if err != nil {
+			return nil, fmt.Errorf("update feed: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return nil, fmt.Errorf("count updated feeds: %w", err)
+		}
+		if affected != 1 {
+			return nil, library.ErrNotFound
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit feed update: %w", err)
+	}
+	return planned, nil
 }
 
 func (r *FeedRepository) Delete(ctx context.Context, userID, feedID int) error {

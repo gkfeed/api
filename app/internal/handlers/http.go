@@ -90,17 +90,24 @@ func queryID(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
+	if err := readJSON(w, r, destination); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// readJSON returns errors whose text is safe to send to the client.
+func readJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodySize)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(destination); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-		return false
+		return errors.New("Invalid request body")
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		http.Error(w, "Request body must contain one JSON object", http.StatusBadRequest)
-		return false
+		return errors.New("Request body must contain one JSON object")
 	}
-	return true
+	return nil
 }
