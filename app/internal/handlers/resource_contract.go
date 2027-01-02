@@ -1,11 +1,23 @@
 package handlers
 
-import "net/http"
+import (
+	"encoding/json"
+	"net/http"
+)
 
-// ResourceError is the error body for v2 feed reads/deletes and item reads/deletes.
+// ResourceError is the error body for v2 feed reads/renames/deletes and item reads/deletes.
 type ResourceError struct {
-	Error   string `json:"error" validate:"required" enums:"invalid_id,unauthorized,not_found,conflict,internal_error,method_not_allowed" example:"not_found"`
+	Error   string `json:"error" validate:"required" enums:"invalid_id,invalid_rename,unauthorized,not_found,conflict,internal_error,method_not_allowed" example:"not_found"`
 	Message string `json:"message" validate:"required" example:"Resource not found"`
+}
+
+// writeResourceError reports a failure that the status code alone does not
+// describe. The JSON content type keeps it from being replaced by the generic
+// error for that status.
+func writeResourceError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(ResourceError{Error: code, Message: message})
 }
 
 // @Summary      List feeds

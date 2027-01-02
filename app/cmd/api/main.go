@@ -174,6 +174,7 @@ func newHandlerWithLibrary(configuration config.Config, database *sql.DB, librar
 	v2.HandleFunc("/feeds", authenticate(libraryHandler.HandleListResourceFeeds)).Methods(http.MethodGet)
 	v2.HandleFunc("/feeds", authenticate(libraryHandler.HandleCreateFeed)).Methods(http.MethodPost)
 	v2.HandleFunc("/feeds/{id}", authenticate(libraryHandler.HandleGetFeed)).Methods(http.MethodGet)
+	v2.HandleFunc("/feeds/{id}", authenticate(libraryHandler.HandleRenameFeed)).Methods(http.MethodPatch)
 	v2.HandleFunc("/feeds/{id}", authenticate(libraryHandler.HandleDeleteFeedByID)).Methods(http.MethodDelete)
 	v2.HandleFunc("/items", authenticate(libraryHandler.HandleGetResourceItems)).Methods(http.MethodGet)
 	v2.HandleFunc("/items/sync", authenticate(syncHandler.HandleItems)).Methods(http.MethodGet)
@@ -242,6 +243,9 @@ func (unavailableFeeds) Add(context.Context, int, library.CreateFeedInput) (libr
 	return library.AddFeedResult{}, errors.New("library storage is unavailable")
 }
 func (unavailableFeeds) AddBatch(context.Context, int, []library.CreateFeedInput) ([]library.AddFeedResult, error) {
+	return nil, errors.New("library storage is unavailable")
+}
+func (unavailableFeeds) Update(context.Context, int, library.FeedPlan) ([]library.Feed, error) {
 	return nil, errors.New("library storage is unavailable")
 }
 func (unavailableFeeds) Delete(context.Context, int, int) error {

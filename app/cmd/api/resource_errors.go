@@ -25,7 +25,7 @@ func resourceErrors(next http.Handler) http.Handler {
 
 		response := &resourceErrorWriter{ResponseWriter: w}
 		next.ServeHTTP(response, r)
-		if _, ok := resourceError(response.status); ok {
+		if response.replaced {
 			writeResourceError(w, response.status, allow)
 		}
 	})
@@ -54,6 +54,9 @@ func resourceMethods(path string) string {
 		if prefix == "/api/v2/items/" && (id == "sync" || id == "changes") {
 			return ""
 		}
+		if prefix == "/api/v2/feeds/" {
+			return "GET, PATCH, DELETE"
+		}
 		return "GET, DELETE"
 	}
 	return ""
@@ -80,11 +83,13 @@ func resourceError(status int) (handlers.ResourceError, bool) {
 	return handlers.ResourceError{Error: code, Message: message}, true
 }
 
-// Error bodies are discarded until the handler returns. Successful responses
-// pass through directly, so this does not buffer lists or alter empty 204s.
+// Plain-text error bodies are discarded until the handler returns. JSON errors
+// already describe the failure. They and successful responses pass through
+// directly, so this does not buffer lists or alter empty 204s.
 type resourceErrorWriter struct {
 	http.ResponseWriter
-	status int
+	status   int
+	replaced bool
 }
 
 func (w *resourceErrorWriter) WriteHeader(status int) {
@@ -92,7 +97,9 @@ func (w *resourceErrorWriter) WriteHeader(status int) {
 		return
 	}
 	w.status = status
-	if _, ok := resourceError(status); !ok {
+	_, known := resourceError(status)
+	w.replaced = known && w.Header().Get("Content-Type") != "application/json"
+	if !w.replaced {
 		w.ResponseWriter.WriteHeader(status)
 	}
 }
@@ -101,7 +108,7 @@ func (w *resourceErrorWriter) Write(body []byte) (int, error) {
 	if w.status == 0 {
 		w.WriteHeader(http.StatusOK)
 	}
-	if _, ok := resourceError(w.status); ok {
+	if w.replaced {
 		return len(body), nil
 	}
 	return w.ResponseWriter.Write(body)

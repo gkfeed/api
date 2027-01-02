@@ -100,6 +100,7 @@ Startup requires these migration IDs in `public.schema_migrations`:
 - `20260927071753_add_item_changes`
 - `20261012101552_add_browser_sessions`
 - `20261217135116_add_item_change_watermarks`
+- `20261230180407_grant_api_feed_update`
 
 Later compatible migrations are allowed, but they do not replace these IDs. It
 also checks read access to all five browser-session columns and both

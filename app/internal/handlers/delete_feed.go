@@ -38,10 +38,10 @@ func (h *LibraryHandler) HandleDeleteFeed(w http.ResponseWriter, r *http.Request
 // @Failure      403 {string} string "Browser-session Origin policy rejected the request; response is text/plain"
 // @Failure      404 {object} ResourceError "not_found: feed is missing or belongs to another user"
 // @Failure      409 {object} ResourceError "conflict: Inbox feeds cannot be deleted"
-// @Failure      405 {object} ResourceError "method_not_allowed: use GET or DELETE on this path"
+// @Failure      405 {object} ResourceError "method_not_allowed: use GET, PATCH or DELETE on this path"
 // @Failure      500 {object} ResourceError "internal_error: request failed"
 // @Header       401 {string} WWW-Authenticate "Basic authentication challenge for realm Restricted"
-// @Header       405 {string} Allow "GET, DELETE"
+// @Header       405 {string} Allow "GET, PATCH, DELETE"
 // @Router       /api/v2/feeds/{id} [delete]
 func (h *LibraryHandler) HandleDeleteFeedByID(w http.ResponseWriter, r *http.Request) {
 	h.deleteFeed(w, r, pathID)
