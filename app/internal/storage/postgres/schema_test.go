@@ -17,14 +17,15 @@ func TestCheckSchema(t *testing.T) {
 	}{
 		{name: "missing registry"},
 		{name: "empty registry", registry: true},
-		{name: "schema without grants", registry: true, versions: []string{"20260904184133", ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration}},
-		{name: "grants without schema", registry: true, versions: []string{ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration}},
-		{name: "schema and grants without item sync", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, BrowserSessionsMigration, ItemWatermarksMigration}},
-		{name: "item sync without browser sessions", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, ItemWatermarksMigration}},
-		{name: "missing watermarks migration", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, "20261217135151"}},
-		{name: "required migrations", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration}, wantReady: true},
-		{name: "later migrations allowed", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration, "20261217135151"}, wantReady: true},
-		{name: "later version cannot replace browser sessions", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, ItemWatermarksMigration, "20261217135151"}},
+		{name: "schema without grants", registry: true, versions: []string{"20260904184133", ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration, FeedUpdateMigration}},
+		{name: "grants without schema", registry: true, versions: []string{ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration, FeedUpdateMigration}},
+		{name: "schema and grants without item sync", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, BrowserSessionsMigration, ItemWatermarksMigration, FeedUpdateMigration}},
+		{name: "item sync without browser sessions", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, ItemWatermarksMigration, FeedUpdateMigration}},
+		{name: "missing watermarks migration", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, FeedUpdateMigration}},
+		{name: "missing feed update grant", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration, "20270101000000"}},
+		{name: "required migrations", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration, FeedUpdateMigration}, wantReady: true},
+		{name: "later migrations allowed", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, BrowserSessionsMigration, ItemWatermarksMigration, FeedUpdateMigration, "20270101000000"}, wantReady: true},
+		{name: "later version cannot replace browser sessions", registry: true, versions: []string{"20260904184133", ApplicationRolesMigration, ItemSyncMigration, ItemWatermarksMigration, FeedUpdateMigration, "20270101000000"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			database, err := sql.Open("sqlite3", ":memory:")
@@ -67,7 +68,7 @@ func TestCheckSchema(t *testing.T) {
 			if (err == nil) != test.wantReady {
 				t.Fatalf("CheckSchema() = %v", err)
 			}
-			if err != nil && !strings.Contains(err.Error(), ItemWatermarksMigration) {
+			if err != nil && !strings.Contains(err.Error(), FeedUpdateMigration) {
 				t.Fatalf("error does not identify required migration: %v", err)
 			}
 		})

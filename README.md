@@ -151,6 +151,7 @@ for credential precedence, Origin checks and cookie restrictions.
 | `GET` | `/api/v2/feeds` | List the user's feeds |
 | `GET` | `/api/v2/feeds/{id}` | Get an owned feed; missing or foreign IDs return `404` |
 | `POST` | `/api/v2/feeds` | Resolve a source and create selected subscriptions atomically |
+| `PATCH` | `/api/v2/feeds/{id}` | Replace a renamed Instagram profile in the user's feeds |
 | `DELETE` | `/api/v2/feeds/{id}` | Delete a feed and its items |
 | `GET` | `/api/v2/items?limit=<n>&cursor=<id>&feed_id=<id>` | List items with the existing cursor pagination, optionally from one feed |
 | `GET` | `/api/v2/items/sync` | Start or continue an item sync with an opaque cursor |
@@ -250,9 +251,35 @@ v1 `add` and `add_lazy` retain their input, response and resolution behavior.
 Frontend migration to this operation is a separate change. No infra DDL or new
 application privileges are required.
 
+### Instagram profile rename
+
+`PATCH /api/v2/feeds/{id}` moves an Instagram feed to the profile's new name.
+Feed IDs, items and parser state are kept.
+
+```json
+{"url":"https://www.instagram.com/new_name"}
+```
+
+- The URL is normalized as in feed creation. Both the stored feed and the new
+  URL must be Instagram profiles.
+- All of the user's feeds for the old profile change in one transaction, usually
+  `inst` and `stories`. Profiles are compared by name, so old records with
+  different case, a trailing slash or no `www` are included.
+- A title becomes the new name only if it matched the old name, ignoring case.
+- The response is `200` with an array of these feeds, in the same format and
+  order as `GET /api/v2/feeds`. Repeating the request returns them unchanged.
+- If two feeds of the same type would use the new profile, nothing changes and
+  the response is `409`.
+
+Sync and changes responses contain only `feed_id`, and a rename creates no item
+changes. Clients that cache feeds must apply the response or reload the feeds.
+
+This route requires infra migration `20261230180407`, which grants the API role
+`UPDATE (url, title)` on `public.feed`. Apply it before deploying the API.
+
 ### Resource errors
 
-`GET /api/v2/feeds`, `GET` and `DELETE /api/v2/feeds/{id}`, and `GET` and
+`GET /api/v2/feeds`, `GET`, `PATCH` and `DELETE /api/v2/feeds/{id}`, and `GET` and
 `DELETE /api/v2/items/{id}` return the errors listed below as `application/json`:
 
 ```json
@@ -262,9 +289,10 @@ application privileges are required.
 Clients should use the stable `error` code to distinguish failures:
 
 - `400`, `invalid_id`: the ID must be a positive integer within the server's integer range.
+- `400`, `invalid_rename`: a feed `PATCH` has a malformed body, or its feed or URL is not an Instagram profile.
 - `401`, `unauthorized`: credentials are missing or invalid. Authentication challenges and cookie headers are preserved.
 - `404`, `not_found`: the resource is missing or belongs to another user. Both cases return the same body.
-- `409`, `conflict`: an Inbox feed cannot be deleted.
+- `409`, `conflict`: an Inbox feed cannot be deleted, or a feed of the same type already uses the renamed profile.
 - `405`, `method_not_allowed`: the method is unsupported on the resource path. `Allow` lists the supported methods.
 - `500`, `internal_error`: the request failed. Internal details are logged rather than returned.
 

@@ -11,10 +11,10 @@ import "net/http"
 // @Failure      400 {object} ResourceError "invalid_id: ID must be a positive integer within the server's integer range"
 // @Failure      401 {object} ResourceError "unauthorized: missing or invalid credentials"
 // @Failure      404 {object} ResourceError "not_found: feed is missing or belongs to another user"
-// @Failure      405 {object} ResourceError "method_not_allowed: use GET or DELETE on this path"
+// @Failure      405 {object} ResourceError "method_not_allowed: use GET, PATCH or DELETE on this path"
 // @Failure      500 {object} ResourceError "internal_error: request failed"
 // @Header       401 {string} WWW-Authenticate "Basic authentication challenge for realm Restricted"
-// @Header       405 {string} Allow "GET, DELETE"
+// @Header       405 {string} Allow "GET, PATCH, DELETE"
 // @Security     BasicAuth
 // @Security     BearerAuth
 // @Security     BrowserSession

@@ -21,6 +21,7 @@ func Run(t *testing.T, factory Factory) {
 	t.Helper()
 	RunFeedCreation(t, factory)
 	RunBatchFeedCreation(t, factory)
+	RunFeedUpdate(t, factory)
 	RunSharing(t, factory)
 	t.Run("ownership ordering pagination and mutations", func(t *testing.T) {
 		fixture := factory(t)
@@ -203,6 +204,43 @@ func RunBatchFeedCreation(t *testing.T, factory Factory) {
 		listed, err := feeds.List(t.Context(), 1)
 		if err != nil || len(listed) != 2 {
 			t.Fatalf("listed = %#v, %v", listed, err)
+		}
+	})
+}
+
+func RunFeedUpdate(t *testing.T, factory Factory) {
+	t.Helper()
+	t.Run("update keeps identity and items", func(t *testing.T) {
+		fixture := factory(t)
+		feeds := fixture.Feeds
+		feed, err := feeds.Add(t.Context(), 1, library.CreateFeedInput{Title: "old", Type: "inst", URL: "https://old"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		itemID := fixture.InsertItems(t, feed.ID, 1)[0]
+		want := feed.Feed
+		want.Title, want.URL = "new", "https://new"
+		updated, err := feeds.Update(t.Context(), 1, func(stored []library.Feed) ([]library.Feed, error) {
+			if len(stored) != 1 || stored[0] != feed.Feed {
+				t.Errorf("plan input = %#v", stored)
+			}
+			return []library.Feed{want}, nil
+		})
+		if err != nil || len(updated) != 1 || updated[0] != want {
+			t.Fatalf("Update() = %#v, %v", updated, err)
+		}
+		details, err := fixture.Items.Get(t.Context(), 1, itemID)
+		if err != nil || details.Feed != want {
+			t.Fatalf("item after update = %#v, %v", details, err)
+		}
+		// A plan cannot reach another user's feed.
+		if _, err := feeds.Update(t.Context(), 2, func([]library.Feed) ([]library.Feed, error) {
+			return []library.Feed{{ID: feed.ID, URL: "https://stolen"}}, nil
+		}); !errors.Is(err, library.ErrNotFound) {
+			t.Fatalf("foreign Update() error = %v", err)
+		}
+		if got, err := feeds.Get(t.Context(), 1, feed.ID); err != nil || got != want {
+			t.Fatalf("feed after foreign update = %#v, %v", got, err)
 		}
 	})
 }
