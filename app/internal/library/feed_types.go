@@ -14,6 +14,7 @@ var feedTypeOptions = []FeedTypeOption{
 	{Type: "tiktok", Description: "A TikTok creator or feed."},
 	{Type: "kinogo", Description: "A Kinogo movie or TV source."},
 	{Type: "twitch", Description: "A Twitch channel."},
+	{Type: "kick", Description: "Live streams from a Kick channel."},
 	{Type: "yummyanime", Description: "A YummyAnime source."},
 	{Type: "shiki", Description: "A Shikimori anime or manga source."},
 	{Type: "reddit", Description: "A Reddit community or user feed."},
